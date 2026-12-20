@@ -1,11 +1,11 @@
-import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=10";
-import * as C from "./colab.js?v=10";
-import * as L from "./llm.js?v=10";
-import * as D from "./drive.js?v=10";
-import { GUIDES } from "./guides.js?v=10";
-import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=10";
+import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=11";
+import * as C from "./colab.js?v=11";
+import * as L from "./llm.js?v=11";
+import * as D from "./drive.js?v=11";
+import { GUIDES } from "./guides.js?v=11";
+import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=11";
 
-const VER = 10;
+const VER = 11;
 const GUIDE = { colab: "#/rehber/colab", kopru: "#/rehber/kopru", hf: "#/rehber/hf" };
 const app = document.getElementById("app");
 let cleanup = [];
@@ -31,7 +31,8 @@ function loginCard(after) {
       b.disabled = false;
     }
   }, "Google ile giriş yap");
-  return h("div.card", {}, h("b", {}, "Google hesabınla giriş yap"), h("div.sub", {}, "GPU senin Google hesabının ücretsiz Colab hakkından açılır."), b, err);
+  const fix = h("button.btn.sec", { onclick: () => { localStorage.setItem("ll-adim-colab", String(GUIDES.colab.steps.findIndex(s => s.f))); go("#/rehber/colab"); } }, "Hata mı verdi? Client ID'yi değiştir");
+  return h("div.card", {}, h("b", {}, "Google hesabınla giriş yap"), h("div.sub", {}, "GPU senin Google hesabının ücretsiz Colab hakkından açılır."), b, err, fix);
 }
 
 // ---------------- Ana sayfa ----------------
