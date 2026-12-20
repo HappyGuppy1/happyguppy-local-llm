@@ -119,12 +119,13 @@ async function kernel() {
   ws.onmessage = ev => {
     let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
     const t = m.msg_type || (m.header && m.header.msg_type), c = m.content || {};
+    log("<-", m.channel || "", t, c.execution_state || c.name || c.status || "");
     if (t === "stream") $("out").textContent += c.text;
     else if (t === "execute_result" || t === "display_data") $("out").textContent += ((c.data && c.data["text/plain"]) || "") + "\n";
     else if (t === "error") $("out").textContent += c.ename + ": " + c.evalue + "\n";
     else if (t === "status" && c.execution_state === "idle" && st.busy) { st.busy = false; say("GPU açık, hücre bitti"); $("run").disabled = false; }
   };
-  ws.onclose = () => log("websocket kapandı");
+  ws.onclose = e => { log("websocket kapandı", e.code, e.reason || ""); st.ws = null; };
 }
 
 $("run").onclick = async () => {
