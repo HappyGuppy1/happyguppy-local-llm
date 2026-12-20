@@ -141,4 +141,9 @@ $("run").onclick = async () => {
     }));
   } catch (e) { say(e.message); $("run").disabled = false; }
 };
+// geliştirici testi: 1 saatlik giriş anahtarını kopyalar
+$("diag").onclick = async () => {
+  const t = JSON.stringify({ t: st.token, b: get("br") });
+  try { await navigator.clipboard.writeText(t); say("Kopyalandı"); } catch (e) { log(t); say("Kayda yazıldı"); }
+};
 }
