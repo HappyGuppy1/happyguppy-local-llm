@@ -1,14 +1,14 @@
-import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=7";
-import * as C from "./colab.js?v=7";
-import * as L from "./llm.js?v=7";
-import * as D from "./drive.js?v=7";
-import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=7";
+import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=8";
+import * as C from "./colab.js?v=8";
+import * as L from "./llm.js?v=8";
+import * as D from "./drive.js?v=8";
+import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=8";
 
-const VER = 7;
+const VER = 8;
 const GUIDE = {
-  colab: "https://claude.ai/artifact/MRKhxaKs95ftUoU2CFnwCk",
-  kopru: "https://claude.ai/artifact/Lomf8ms9Y34ZmQpDyKwn7G",
-  hf: "https://claude.ai/artifact/8VsoQFsdHmAdZxGXAfURsC",
+  colab: "rehber/colab.html",
+  kopru: "rehber/kopru.html",
+  hf: "rehber/hf.html",
 };
 const app = document.getElementById("app");
 let cleanup = [];

@@ -1,6 +1,6 @@
 // Anahtar kasası: kullanıcının KENDİ Google Drive'ının gizli uygulama klasörü (appDataFolder).
 // Kasa şifresiyle şifrelenir; şifre hiçbir yere gönderilmez.
-import { st, signIn, signedIn } from "./colab.js?v=7";
+import { st, signIn, signedIn } from "./colab.js?v=8";
 
 const NAME = "local-llm-kasa.json";
 const enc = new TextEncoder(), dec = new TextDecoder();
