@@ -1,5 +1,5 @@
 // Google girişi + resmi Colab API + köprü üzerinden Jupyter çekirdeği
-import { settings } from "./store.js?v=11";
+import { settings } from "./store.js?v=12";
 
 const API = "https://colaboratory.googleapis.com/v1beta";
 const SCOPES = "https://www.googleapis.com/auth/colaboratory https://www.googleapis.com/auth/drive.appdata";
@@ -75,6 +75,8 @@ export async function refresh() {
 }
 export async function openGpu() {
   if (st.runtime && st.phase === "on") return st.runtime;
+  // açık kalmış bir makine varsa yenisini isteme, onu kullan
+  try { await refresh(); if (st.runtime) return st.runtime; } catch (e) { log("liste", e.message); }
   setPhase("asking", "GPU makinesi isteniyor");
   try {
     let op = await api("/runtimes", { method: "POST", body: JSON.stringify({ runtimeSpec: { variant: "VARIANT_GPU", accelerator: "T4", shape: "SHAPE_STANDARD" } }) });
@@ -86,7 +88,15 @@ export async function openGpu() {
     setPhase("on");
     log("gpu açık", st.runtime.name);
     return st.runtime;
-  } catch (e) { setPhase("off"); throw e; }
+  } catch (e) {
+    if (/concurrent assignments/i.test(e.message)) {
+      // Google zaten bir makine vermiş: onu bulup kullan
+      try { await refresh(); if (st.runtime) return st.runtime; } catch (x) {}
+      setPhase("off");
+      throw new Error("Hesabında zaten açık bir GPU var. Ana sayfa → Açık kaynaklar'dan kapatıp tekrar dene.");
+    }
+    setPhase("off"); throw e;
+  }
 }
 export async function closeGpu(name) {
   name = name || st.runtime?.name; if (!name) return;

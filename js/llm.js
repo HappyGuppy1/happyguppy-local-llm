@@ -1,6 +1,6 @@
 // GPU makinesinde model kurulumu, sohbet ve görsel üretimi (Python kodları)
-import { kernel, log } from "./colab.js?v=11";
-import { settings } from "./store.js?v=11";
+import { kernel, log } from "./colab.js?v=12";
+import { settings } from "./store.js?v=12";
 
 export const MODELS = {
   censored: { name: "GLM-4.7-Flash", tag: "hf.co/unsloth/GLM-4.7-Flash-GGUF:UD-Q3_K_XL" },
@@ -45,9 +45,12 @@ class _LL:
     def setup(tag):
         if not shutil.which("ollama"):
             print("ADIM kur", flush=True)
+            if not shutil.which("zstd"):
+                subprocess.run("apt-get update -qq >/dev/null 2>&1; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq zstd pciutils >/dev/null 2>&1", shell=True)
             r = subprocess.run("curl -fsSL https://ollama.com/install.sh | sh", shell=True, capture_output=True, text=True)
             if not shutil.which("ollama"):
-                print(r.stdout[-1500:], r.stderr[-1500:]); raise RuntimeError("Ollama kurulamadı")
+                tail = (r.stdout + r.stderr).strip().splitlines()[-6:]
+                print("\n".join(tail)); raise RuntimeError("Ollama kurulamadı: " + (tail[-1] if tail else "bilinmeyen hata"))
         if not _LL.up():
             env = dict(os.environ, OLLAMA_KEEP_ALIVE="-1", OLLAMA_CONTEXT_LENGTH="16384", OLLAMA_FLASH_ATTENTION="1")
             subprocess.Popen(["nice", "-n", "15", "ollama", "serve"], env=env, stdout=open("/content/ollama.log", "a"), stderr=subprocess.STDOUT, start_new_session=True)
