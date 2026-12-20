@@ -93,6 +93,7 @@ $("close").onclick = async () => {
   if (st.ws) st.ws.close();
   st.runtime = null; st.kernel = null; say("GPU kapalı");
   $("close").disabled = true; $("run").disabled = true;
+  refresh(); // başka açık GPU kaldıysa onu göster
 };
 
 // Jupyter on the runtime
