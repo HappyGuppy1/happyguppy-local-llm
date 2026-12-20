@@ -4,6 +4,7 @@ const API = "https://colaboratory.googleapis.com/v1beta";
 const SCOPES = "https://www.googleapis.com/auth/colaboratory https://www.googleapis.com/auth/drive.appdata";
 const st = { token: null, exp: 0, runtime: null, kernel: null };
 
+const VER = 5;
 const log = (...a) => { $("log").textContent += a.map(x => typeof x === "string" ? x : JSON.stringify(x)).join(" ") + "\n"; };
 const say = t => { $("state").textContent = t; };
 const get = k => { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } };
@@ -25,6 +26,7 @@ function bridge() {
   return b + "/" + new URL(st.runtime.connectionInfo.url).host;
 }
 
+log("sürüm", VER);
 let tc = null;
 function tokenClient() {
   const cid = get("cid");
