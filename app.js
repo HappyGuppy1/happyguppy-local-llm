@@ -4,7 +4,7 @@ const API = "https://colaboratory.googleapis.com/v1beta";
 const SCOPES = "https://www.googleapis.com/auth/colaboratory https://www.googleapis.com/auth/drive.appdata";
 const st = { token: null, exp: 0, runtime: null, kernel: null };
 
-const VER = 5;
+const VER = 6;
 const log = (...a) => { $("log").textContent += a.map(x => typeof x === "string" ? x : JSON.stringify(x)).join(" ") + "\n"; };
 const say = t => { $("state").textContent = t; };
 const get = k => { try { return localStorage.getItem(k) || ""; } catch (e) { return ""; } };
@@ -73,6 +73,7 @@ function use(rt) {
 }
 
 $("open").onclick = async () => {
+  if (st.runtime) { say("GPU zaten açık"); return; }
   $("open").disabled = true; say("GPU isteniyor…");
   try {
     let op = await api("/runtimes", { method: "POST", body: JSON.stringify({ runtimeSpec: { variant: "VARIANT_GPU", accelerator: "T4", shape: "SHAPE_STANDARD" } }) });
@@ -127,7 +128,10 @@ async function kernel() {
     else if (t === "error") $("out").textContent += c.ename + ": " + c.evalue + "\n";
     else if (t === "status" && c.execution_state === "idle" && st.busy) { st.busy = false; say("GPU açık, hücre bitti"); $("run").disabled = false; }
   };
-  ws.onclose = e => { log("websocket kapandı", e.code, e.reason || ""); st.ws = null; };
+  ws.onclose = e => {
+    log("websocket kapandı", e.code, e.reason || ""); st.ws = null;
+    if (st.busy) { st.busy = false; say("GPU açık, hücre bitti"); $("run").disabled = false; }
+  };
 }
 
 $("run").onclick = async () => {
