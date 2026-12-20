@@ -112,7 +112,7 @@ async function kernel() {
     log("kernel:", st.kernel);
   }
   const ci = st.runtime.connectionInfo;
-  const ws = new WebSocket(bridge().replace(/^http/, "ws") + "/api/kernels/" + st.kernel + "/channels?_t=" + encodeURIComponent(ci.token));
+  const ws = new WebSocket(bridge().replace(/^http/, "ws") + "/api/kernels/" + st.kernel + "/channels?session_id=" + uuid() + "&_t=" + encodeURIComponent(ci.token));
   st.ws = ws;
   await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = () => no(new Error("Makineye canlı bağlantı kurulamadı")); setTimeout(() => no(new Error("Bağlantı zaman aşımı")), 20000); });
   log("websocket açık");
@@ -141,9 +141,5 @@ $("run").onclick = async () => {
     }));
   } catch (e) { say(e.message); $("run").disabled = false; }
 };
-// geliştirici testi: 1 saatlik giriş anahtarını kopyalar
-$("diag").onclick = async () => {
-  const t = JSON.stringify({ t: st.token, b: get("br") });
-  try { await navigator.clipboard.writeText(t); say("Kopyalandı"); } catch (e) { log(t); say("Kayda yazıldı"); }
-};
+
 }
