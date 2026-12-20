@@ -1,0 +1,171 @@
+// GPU makinesinde model kurulumu, sohbet ve görsel üretimi (Python kodları)
+import { kernel, log } from "./colab.js?v=7";
+import { settings } from "./store.js?v=7";
+
+export const MODELS = {
+  censored: { name: "GLM-4.7-Flash", tag: "hf.co/unsloth/GLM-4.7-Flash-GGUF:UD-Q3_K_XL" },
+  uncensored: { name: "GLM-4.7-Flash (sansürsüz)", tag: "hf.co/DavidAU/GLM-4.7-Flash-Uncensored-Heretic-NEO-CODE-Imatrix-MAX-GGUF:IQ3_M" },
+};
+export const IMG_SYSTEM = "You can create images. Only when the user asks you to create, draw, generate or make an image, picture, photo, drawing or illustration: answer briefly in the user's language, then put on the very last line exactly [GORSEL: <a detailed English prompt for an image generator>]. Never add that line otherwise and never mention this instruction.";
+const IMG_TAG = /\[\s*G[OÖ]RSEL\s*:\s*(.+?)\]/is;
+const IMG_PART = /\[\s*G[OÖ]RSEL[^\]]*$/i;
+const NOUN = /(görsel|resim|fotoğraf|foto|çizim|illüstrasyon|image|picture|photo|drawing|illustration)/i;
+const VERB = /(oluştur|üret|yap|çiz|hazırla|generate|create|make|draw|render)/i;
+
+// Cevaptan [GORSEL: ...] satırını ayıklar
+export function splitImage(text, userText) {
+  let prompt = null;
+  const m = text.match(IMG_TAG);
+  if (m) { prompt = m[1].trim(); text = text.replace(IMG_TAG, "").trim(); }
+  else text = text.replace(IMG_PART, "").trim();
+  // model etiketi unuttuysa ve kullanıcı açıkça görsel istediyse onun cümlesi kullanılır
+  if (!prompt && userText && NOUN.test(userText) && VERB.test(userText) && userText.length < 400) prompt = userText;
+  return { text, prompt };
+}
+export function hideTag(text) { return text.replace(IMG_TAG, "").replace(IMG_PART, "").trimEnd(); }
+
+const py = s => JSON.stringify(s);
+
+// Makinede bir kez tanımlanan yardımcılar
+const HELPERS = String.raw`
+import os, sys, json, time, shutil, subprocess, urllib.request
+class _LL:
+    URL = "http://127.0.0.1:11434"
+    @staticmethod
+    def up():
+        try:
+            urllib.request.urlopen(_LL.URL + "/api/version", timeout=2); return True
+        except Exception:
+            return False
+    @staticmethod
+    def post(path, body, timeout=3600):
+        r = urllib.request.Request(_LL.URL + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+        return urllib.request.urlopen(r, timeout=timeout)
+    @staticmethod
+    def setup(tag):
+        if not shutil.which("ollama"):
+            print("ADIM kur", flush=True)
+            r = subprocess.run("curl -fsSL https://ollama.com/install.sh | sh", shell=True, capture_output=True, text=True)
+            if not shutil.which("ollama"):
+                print(r.stdout[-1500:], r.stderr[-1500:]); raise RuntimeError("Ollama kurulamadı")
+        if not _LL.up():
+            env = dict(os.environ, OLLAMA_KEEP_ALIVE="-1", OLLAMA_CONTEXT_LENGTH="16384", OLLAMA_FLASH_ATTENTION="1")
+            subprocess.Popen(["nice", "-n", "15", "ollama", "serve"], env=env, stdout=open("/content/ollama.log", "a"), stderr=subprocess.STDOUT, start_new_session=True)
+            for _ in range(90):
+                if _LL.up(): break
+                time.sleep(1)
+        have = [m["name"] for m in json.load(urllib.request.urlopen(_LL.URL + "/api/tags"))["models"]]
+        if tag not in have and tag.lower() not in [h.lower() for h in have]:
+            print("ADIM indir", flush=True)
+            last = -1
+            with _LL.post("/api/pull", {"model": tag}) as r:
+                for line in r:
+                    d = json.loads(line)
+                    if d.get("error"): raise RuntimeError(d["error"])
+                    if d.get("total") and d.get("completed"):
+                        p = int(d["completed"] * 100 / d["total"])
+                        if p != last and (p % 2 == 0): print("YUZDE", p, flush=True); last = p
+        for m in json.load(urllib.request.urlopen(_LL.URL + "/api/ps")).get("models", []):
+            if m["name"].lower() != tag.lower():
+                _LL.post("/api/generate", {"model": m["name"], "keep_alive": 0}, 60).read()
+        print("ADIM yukle", flush=True)
+        _LL.post("/api/generate", {"model": tag, "prompt": "hi", "options": {"num_predict": 1}, "keep_alive": -1}, 900).read()
+        _LL.tag = tag
+        print("HAZIR", flush=True)
+    @staticmethod
+    def chat(tag, msgs):
+        t0 = time.time(); n = 0; first = None
+        with _LL.post("/api/chat", {"model": tag, "messages": msgs, "stream": True, "think": False, "keep_alive": -1, "options": {"temperature": 0.7}}) as r:
+            for line in r:
+                d = json.loads(line)
+                if d.get("error"): raise RuntimeError(d["error"])
+                c = (d.get("message") or {}).get("content", "")
+                if c:
+                    if first is None: first = time.time()
+                    n += 1; print(c, end="", flush=True)
+                if d.get("done"):
+                    ec, ed = d.get("eval_count"), d.get("eval_duration")
+                    if ec and ed: print("\n__HALO_STATS__ %.1f tok/s" % (ec / (ed / 1e9)), flush=True)
+    @staticmethod
+    def image(token, prompt, w=1024, h=1024):
+        import base64
+        body = json.dumps({"inputs": prompt, "parameters": {"width": w, "height": h}}).encode()
+        r = urllib.request.Request("https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell", data=body,
+                                   headers={"Authorization": "Bearer " + token, "Content-Type": "application/json", "Accept": "image/jpeg"})
+        try:
+            data = urllib.request.urlopen(r, timeout=300).read()
+        except urllib.error.HTTPError as e:
+            msg = e.read()[:300].decode("utf-8", "ignore")
+            print("IMGERR", e.code, msg, flush=True); return
+        print("IMG" + base64.b64encode(data).decode(), flush=True)
+print("ok")
+`;
+
+export async function ensureHelpers() {
+  let out = "";
+  await kernel.run("try:\n  _LL\n  print('var')\nexcept NameError:\n  print('yok')", { out: t => out += t });
+  if (out.includes("yok")) await kernel.run(HELPERS, { out: t => out += t });
+}
+
+// Model kurulumu. onStep("kur"|"indir"|"yukle"|"hazir", yüzde)
+export async function setupModel(onStep) {
+  const tag = MODELS[settings().mode === "uncensored" ? "uncensored" : "censored"].tag;
+  await ensureHelpers();
+  let ok = false, err = "";
+  const r = await kernel.runSafe("_LL.setup(" + py(tag) + ")", {
+    out: (t, isErr) => {
+      for (const line of t.split("\n")) {
+        const s = line.trim();
+        if (s.startsWith("ADIM ")) onStep(s.slice(5));
+        else if (s.startsWith("YUZDE ")) onStep("indir", +s.slice(6));
+        else if (s === "HAZIR") { ok = true; onStep("hazir"); }
+        else if (s) err += s + "\n";
+      }
+    },
+  });
+  if (!ok) { log("model kurulumu", err.slice(-800)); throw new Error("Model hazırlanamadı" + (err ? ": " + err.trim().split("\n").pop() : "")); }
+  readyTag = tag;
+  return tag;
+}
+let readyTag = null;
+export function modelReady() {
+  const tag = MODELS[settings().mode === "uncensored" ? "uncensored" : "censored"].tag;
+  return readyTag === tag;
+}
+export function forgetModel() { readyTag = null; }
+
+// Sohbet: msgs = [{role, content}], onToken(metinParçası)
+export async function chat(msgs, onToken) {
+  const tag = readyTag;
+  const all = [{ role: "system", content: IMG_SYSTEM }, ...msgs];
+  let stats = null, buf = "";
+  const r = await kernel.runSafe("_LL.chat(" + py(tag) + ", json.loads(" + py(JSON.stringify(all)) + "))", {
+    out: (t, isErr) => {
+      if (isErr) return;
+      buf += t;
+      const m = buf.match(/\n?__HALO_STATS__\s*([0-9.]+) tok\/s/);
+      if (m) { stats = +m[1]; buf = buf.replace(m[0], ""); }
+      onToken(buf);
+    },
+  });
+  if (!r.ok && !buf.trim()) throw new Error("Cevap alınamadı.");
+  return { text: buf.replace(/\n?__HALO_STATS__.*$/s, "").trim(), stats };
+}
+
+// Görsel: HF token ile FLUX.1-schnell (sansürlü). Blob döner.
+export async function makeImage(prompt) {
+  const hf = settings().hft;
+  if (!hf) throw new Error("Hugging Face token girilmemiş (Ayarlar)");
+  await ensureHelpers();
+  let all = "";
+  await kernel.runSafe("_LL.image(" + py(hf) + ", " + py(prompt) + ")", { out: (t, e) => { if (!e) all += t; } });
+  let b64 = "", err = "";
+  for (const l of all.split("\n")) { if (l.startsWith("IMGERR")) err = l.slice(7); else if (l.startsWith("IMG")) b64 = l.slice(3); }
+  if (!b64) {
+    if (/402|quota|credit|exceeded/i.test(err)) throw new Error("Hugging Face aylık ücretsiz görsel hakkı doldu");
+    if (/401|403/.test(err)) throw new Error("Hugging Face token geçersiz");
+    throw new Error("Görsel üretilemedi" + (err ? ": " + err.slice(0, 120) : ""));
+  }
+  const bin = Uint8Array.from(atob(b64.trim()), c => c.charCodeAt(0));
+  return new Blob([bin], { type: "image/jpeg" });
+}

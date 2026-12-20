@@ -1,0 +1,404 @@
+import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=7";
+import * as C from "./colab.js?v=7";
+import * as L from "./llm.js?v=7";
+import * as D from "./drive.js?v=7";
+import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=7";
+
+const VER = 7;
+const GUIDE = {
+  colab: "https://claude.ai/artifact/MRKhxaKs95ftUoU2CFnwCk",
+  kopru: "https://claude.ai/artifact/Lomf8ms9Y34ZmQpDyKwn7G",
+  hf: "https://claude.ai/artifact/8VsoQFsdHmAdZxGXAfURsC",
+};
+const app = document.getElementById("app");
+let cleanup = [];
+function mount(el) { app.replaceChildren(el); scrollTo(0, 0); }
+const onGpu = f => { const off = C.onChange(f); cleanup.push(off); };
+
+// ---------------- ortak parçalar ----------------
+function setupMissing() { const s = settings(); return !s.cid ? "cid" : !s.br ? "br" : !s.hft ? "hft" : null; }
+function gpuPill() {
+  const p = C.st.phase;
+  if (p === "on") return pill("Bağlı · T4", "ok");
+  if (p === "asking") return pill("Açılıyor · " + (C.st.note || ""), "warn");
+  if (p === "closing") return pill("Kapanıyor…", "warn");
+  return pill("Oturum kapalı");
+}
+function loginCard(after) {
+  const err = h("div.err");
+  const b = h("button.btn", {
+    onclick: async () => {
+      b.disabled = true; err.textContent = "";
+      try { await C.signIn(false); await C.refresh().catch(() => {}); after && after(); }
+      catch (e) { err.textContent = e.message; }
+      b.disabled = false;
+    }
+  }, "Google ile giriş yap");
+  return h("div.card", {}, h("b", {}, "Google hesabınla giriş yap"), h("div.sub", {}, "GPU senin Google hesabının ücretsiz Colab hakkından açılır."), b, err);
+}
+
+// ---------------- Ana sayfa ----------------
+async function Home() {
+  const projects = (await store.keys("projects")).length, chats = (await store.keys("chats")).length;
+  const stat = (label, value, color) => h("div.stat", {}, h("b", { style: { color: color || "var(--text)" } }, value), h("span", {}, label));
+  const big = (ic, title, sub, tint, to) => h("div.card.hi.tap.tile", { onclick: () => go(to), style: { borderColor: "var(--line)" } },
+    h("div.ic", { style: { background: tint + "22", color: tint } }, icon(ic)), h("div.grow", {}, h("b", {}, title), h("div.sub", {}, sub)));
+  const small = (ic, title, sub, to) => h("div.card.tap.tile.small", { onclick: () => go(to) }, h("div.ic", {}, icon(ic)), h("div.grow", {}, h("b", {}, title), h("div.sub", {}, sub)));
+  const statsRow = h("div.stats", {},
+    stat("Açık oturum", C.st.phase === "on" ? "1" : "0", C.st.phase === "on" ? "var(--text)" : "var(--warn)"),
+    stat("Proje", String(projects)), stat("Sohbet", String(chats)));
+  const miss = setupMissing();
+  const setup = miss ? h("div.card", { style: { borderColor: "#3b4a7a" } },
+    h("b", {}, "Kurulum"), h("div.sub", {}, "Her şey senin kendi hesaplarında çalışır. Üç kurulum sayfasını sırayla yap:"),
+    step(1, "Google (Colab) anahtarı", !!settings().cid, GUIDE.colab),
+    step(2, "Köprü (Cloudflare)", !!settings().br, GUIDE.kopru),
+    step(3, "Hugging Face (görsel)", !!settings().hft, GUIDE.hf),
+    h("button.btn.sec", { onclick: () => go("#/ayarlar") }, "Anahtarları yapıştır (Ayarlar)")) : null;
+  const login = !miss && !C.signedIn() ? loginCard(() => route()) : null;
+  mount(screen("Local LLM", { actions: [ib("gear", () => go("#/ayarlar"), "Ayarlar")] },
+    setup, login, statsRow,
+    h("div.label", {}, "GPU kaynakları"),
+    big("chip", "Colab", "T4 ücretsiz · not defteri", "#8fa8ff", "#/projeler"),
+    big("chat", "LLM", "Sohbet · görsel de üretir · galeri", "#5eead4", "#/llm"),
+    h("div.label", {}, "Diğer"),
+    small("img", "Galeri", "Üretilen görseller · yalnız bu cihazda", "#/galeri"),
+    small("shield", "Açık kaynaklar", "Açık GPU makineleri", "#/kaynaklar"),
+    h("div.dim", { style: { textAlign: "center", marginTop: "8px" } }, "sürüm " + VER)));
+  onGpu(() => { statsRow.firstChild.querySelector("b").textContent = C.st.phase === "on" ? "1" : "0"; });
+}
+function step(n, text, done, url) {
+  return h("a", { href: url, target: "_blank", rel: "noopener", style: { textDecoration: "none", color: "inherit" } },
+    h("div.row", { style: { padding: "6px 0" } }, h("span.pill" + (done ? ".ok" : ""), {}, h("i"), done ? "Tamam" : String(n)), h("span.grow", {}, text), h("span", { style: { color: "var(--accent)" } }, done ? "" : "Aç ↗")));
+}
+
+// ---------------- Ayarlar ----------------
+async function Settings() {
+  const s = await loadSettings();
+  const cid = h("input.in", { value: s.cid, placeholder: "…apps.googleusercontent.com", autocomplete: "off" });
+  const br = h("input.in", { value: s.br, placeholder: "https://local-llm-kopru.….workers.dev", autocomplete: "off" });
+  const hft = h("input.in", { value: s.hft, type: "password", placeholder: "hf_…", autocomplete: "off" });
+  const msg = h("div.sub");
+  const save = h("button.btn", {
+    onclick: async () => {
+      await saveSettings({ cid: cid.value.trim(), br: br.value.trim().replace(/\/+$/, ""), hft: hft.value.trim() });
+      msg.textContent = "Kaydedildi ✓"; toast("Kaydedildi");
+    }
+  }, "Kaydet");
+  const link = (t, u) => h("a", { href: u, target: "_blank", rel: "noopener" }, t + " ↗");
+  const pass = h("input.in", { type: "password", placeholder: "Kasa şifresi (en az 6 karakter)", autocomplete: "new-password" });
+  const kmsg = h("div.sub");
+  const kasaBtn = (label, fn) => h("button.btn.sec", { onclick: async e => { e.target.disabled = true; kmsg.textContent = "…"; try { kmsg.textContent = await fn(); } catch (x) { kmsg.textContent = x.message; } e.target.disabled = false; } }, label);
+  const logPre = h("pre");
+  mount(screen("Ayarlar", { back: "#/" },
+    h("div.label", {}, "Kurulum"),
+    h("div.card", {},
+      h("label.field", {}, h("span", {}, "Google Client ID"), cid), h("div.dim", {}, link("Colab kurulumu", GUIDE.colab)),
+      h("label.field", {}, h("span", {}, "Köprü adresi"), br), h("div.dim", {}, link("Köprü kurulumu", GUIDE.kopru)),
+      h("label.field", {}, h("span", {}, "Hugging Face token"), hft), h("div.dim", {}, link("Hugging Face kurulumu", GUIDE.hf)),
+      save, msg, h("div.dim", {}, "Anahtarlar bu cihazda şifreli durur. Başka cihaza taşımak için aşağıdaki kasayı kullan.")),
+    h("div.label", {}, "LLM modeli"),
+    h("div.card", {}, seg([["censored", "Sansürlü"], ["uncensored", "Sansürsüz"]], s.mode, v => { saveSettings({ mode: v }); toast("Model bir sonraki mesajda değişir"); }),
+      h("div.sub", {}, "Sansürlü: normal GLM-4.7-Flash. Sansürsüz: aynı modelin ret davranışı kaldırılmış sürümü (siber güvenlik çalışmaları için). Model bir sonraki mesajda değişir.")),
+    h("div.label", {}, "Görsel üretme"),
+    h("div.card", {}, h("div.sub", {}, "Sansürlü: FLUX.1-schnell (Hugging Face). Sohbette \"bir kedi resmi çiz\" gibi yazınca üretilir. Görseller yalnız bu cihazda kalır.")),
+    h("div.label", {}, "Oturum"),
+    h("div.card", {},
+      h("b", {}, "Boşta kalınca kapat"), seg([[15, "15 dk"], [30, "30 dk"], [60, "1 sa"]], s.idle, v => saveSettings({ idle: v })),
+      h("div.sub", {}, "Son işten sonra GPU bu süre açık kalır, sonra kendiliğinden kapanır (kotan boşa gitmesin). Bu sayfa açıkken çalışır."),
+      h("b", {}, "Tek hücre en fazla"), seg([[30, "30 dk"], [60, "1 sa"], [180, "3 sa"]], s.cellMax, v => saveSettings({ cellMax: v })),
+      h("div.sub", {}, "Bir hücre bu süreden uzun çalışırsa (ör. sonsuz döngü) durdurulur.")),
+    h("div.label", {}, "Anahtar kasası (Google Drive)"),
+    h("div.card", {},
+      h("div.sub", {}, "Köprü adresi ve Hugging Face token'ı kendi Drive'ının gizli klasöründe, senin şifrenle kilitli saklanır. Yeni telefonda: Client ID'yi yapıştır, giriş yap, şifreyi yaz, Geri yükle."),
+      pass,
+      h("div.btns", {},
+        kasaBtn("Drive'a yedekle", async () => { const x = settings(); await D.backup(pass.value, { br: x.br, hft: x.hft, mode: x.mode, idle: x.idle, cellMax: x.cellMax }); return "Drive'a yedeklendi ✓"; }),
+        kasaBtn("Drive'dan geri yükle", async () => { const d = await D.restore(pass.value); await saveSettings(d); br.value = d.br || ""; hft.value = d.hft || ""; return "Geri yüklendi ✓"; })),
+      kmsg),
+    h("details.log", { ontoggle: () => { logPre.textContent = C.logLines.join("\n") || "boş"; } }, h("summary", {}, "Teknik kayıt (sürüm " + VER + ")"), logPre)));
+}
+
+// ---------------- Açık kaynaklar ----------------
+async function Resources() {
+  const list = h("div", { style: { display: "flex", flexDirection: "column", gap: "10px" } });
+  const load = async () => {
+    list.replaceChildren(h("div.sub", {}, "Yükleniyor…"));
+    if (!C.signedIn()) { list.replaceChildren(loginCard(load)); return; }
+    try {
+      const rs = await C.refresh();
+      if (!rs.length) { list.replaceChildren(h("div.card", {}, h("b", { style: { color: "var(--ok)" } }, "✓ Açık GPU yok"), h("div.sub", {}, "Kotan harcanmıyor."))); return; }
+      list.replaceChildren(...rs.map(r => h("div.card", {},
+        h("div.row", {}, h("div.grow", {}, h("b", {}, "Colab " + (r.runtimeSpec?.accelerator || "GPU")), h("div.dim.mono", {}, r.name.split("/").pop())), pill("Açık", "ok")),
+        h("button.btn.danger", { onclick: async e => { e.target.disabled = true; await C.closeGpu(r.name); toast("Kapatıldı"); load(); } }, "Kapat"))),
+        h("button.btn.danger", { onclick: async () => { for (const r of rs) await C.closeGpu(r.name); toast("Hepsi kapatıldı"); load(); } }, "Hepsini kapat"));
+    } catch (e) { list.replaceChildren(h("div.err", {}, e.message)); }
+  };
+  mount(screen("Açık kaynaklar", { back: "#/", actions: [ib("refresh", load, "Yenile")] }, list));
+  load();
+}
+
+// ---------------- Projeler (Colab not defteri) ----------------
+async function Projects() {
+  const ps = (await store.all("projects")).sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  const list = ps.length ? ps.map(p => h("div.card.tap", { onclick: () => go("#/defter/" + p.id) },
+    h("div.row", {}, h("b.grow", {}, p.name), h("span.pill", {}, h("i"), "T4 · ücretsiz")),
+    p.desc ? h("div.sub", {}, p.desc) : null,
+    h("div.dim", {}, p.cells.length + " hücre" + (p.ran ? " · son çalışma " + ago(p.ran) : ""))))
+    : [h("div.empty", {}, "Henüz proje yok. Sağ alttaki + ile ilk not defterini oluştur.")];
+  mount(h("div", {}, screen("Colab", { back: "#/" }, ...list), h("button.fab", { onclick: newProject, "aria-label": "Yeni proje" }, icon("plus"))));
+}
+async function newProject() {
+  const name = h("input.in", { placeholder: "Proje adı" }), desc = h("input.in", { placeholder: "Açıklama (isteğe bağlı)" });
+  const r = await dialog("Yeni Colab projesi", h("div", { style: { display: "flex", flexDirection: "column", gap: "10px" } }, name, desc),
+    [{ label: "Vazgeç", cls: "sec", value: false }, { label: "Oluştur ve not defterini aç", value: true }]);
+  if (r !== true) return;
+  const p = { id: uid(), name: name.value.trim() || "Not defteri", desc: desc.value.trim(), created: Date.now(), updated: Date.now(),
+    cells: [{ id: uid(), code: "!nvidia-smi --query-gpu=name,memory.total --format=csv", out: "" }] };
+  await store.put("projects", p.id, p);
+  go("#/defter/" + p.id);
+}
+async function Notebook(id) {
+  const p = await store.get("projects", id);
+  if (!p) return go("#/projeler");
+  const save = () => { p.updated = Date.now(); return store.put("projects", p.id, p); };
+  const sess = h("div.card");
+  const drawSess = () => {
+    const ph = C.st.phase;
+    const err = h("div.err");
+    sess.replaceChildren(
+      h("div.row", {}, h("b.grow", {}, "Oturum"), gpuPill()),
+      !C.signedIn() ? loginCard(drawSess) :
+        ph === "on" ? h("button.btn.danger", { onclick: async () => { await C.closeGpu(); } }, "Oturumu kapat")
+          : h("button.btn", { disabled: ph !== "off", onclick: async () => { try { await C.openGpu(); } catch (e) { err.textContent = e.message; } } }, ph === "asking" ? "Açılıyor…" : "Oturum aç"),
+      err, h("div.dim", {}, "Boşta kalırsa " + settings().idle + " dk sonra kapanır. Oturum süreleri Ayarlar'dan gelir."));
+  };
+  onGpu(drawSess); drawSess();
+  const cellsBox = h("div", { style: { display: "flex", flexDirection: "column", gap: "12px" } });
+  const runCell = async (c, view) => {
+    if (C.st.phase !== "on") { try { await C.openGpu(); } catch (e) { view.out.textContent = e.message; view.out.className = "out e"; return; } }
+    c.out = ""; view.out.replaceChildren(); view.out.style.display = "block"; view.out.textContent = "Hücre çalışıyor…";
+    view.runBtn.replaceChildren(icon("stop")); view.running = true;
+    let first = true;
+    const limit = setTimeout(() => { C.kernel.interrupt(); view.out.append(h("div.e", {}, "\nHücre süre sınırına ulaştı, durduruldu.")); }, (settings().cellMax || 60) * 60e3);
+    try {
+      await C.kernel.run(c.code, {
+        out: (t, isErr) => { if (first) { view.out.textContent = ""; first = false; } c.out += t; view.out.append(isErr ? h("span.e", {}, t) : t); view.out.scrollTop = 1e9; },
+        img: u => { if (first) { view.out.textContent = ""; first = false; } view.out.append(h("img", { src: u })); },
+      });
+      if (first) view.out.textContent = "✓ Bitti (çıktı yok)";
+    } catch (e) { view.out.textContent = e.message; view.out.className = "out e"; }
+    clearTimeout(limit);
+    view.running = false; view.runBtn.replaceChildren(icon("play"));
+    p.ran = Date.now(); save();
+  };
+  const views = [];
+  const drawCells = () => {
+    views.length = 0;
+    cellsBox.replaceChildren(...p.cells.map((c, i) => {
+      const ta = h("textarea.code", { value: c.code, spellcheck: false, oninput: () => { c.code = ta.value; grow(); save(); } });
+      const grow = () => { ta.style.height = "auto"; ta.style.height = (ta.scrollHeight + 2) + "px"; }; requestAnimationFrame(grow);
+      const out = h("pre.out", { style: { display: c.out ? "block" : "none" } }, c.out || "");
+      const view = { out, running: false };
+      view.runBtn = h("button.ib", { onclick: () => view.running ? C.kernel.interrupt() : runCell(c, view), "aria-label": "Çalıştır", style: { color: "var(--ok)" } }, icon("play"));
+      views.push([c, view]);
+      return h("div.cell", {}, ta, out, h("div.bar", {}, view.runBtn, h("span.grow.dim", {}, "[" + (i + 1) + "]"),
+        h("button.ib", { onclick: () => { navigator.clipboard?.writeText(c.out || ""); toast("Kopyalandı"); }, "aria-label": "Çıktıyı kopyala" }, icon("copy")),
+        h("button.ib", { onclick: async () => { if (await confirmBox("Hücreyi sil", "Bu hücre silinsin mi?")) { p.cells.splice(i, 1); await save(); drawCells(); } }, "aria-label": "Hücreyi sil" }, icon("trash"))));
+    }));
+  };
+  drawCells();
+  mount(screen(p.name, {
+    back: "#/projeler", actions: [ib("more", e => menuAt(e.clientX, e.clientY, [
+      { label: "Yeniden adlandır", on: async () => { const n = await prompt("Proje adı", p.name); if (n) { p.name = n; await save(); route(); } } },
+      { label: "Projeyi sil", danger: true, on: async () => { if (await confirmBox("Proje silinsin mi?", "Tüm hücreler silinir.")) { await store.del("projects", p.id); go("#/projeler"); } } },
+    ]), "Menü")]
+  }, sess, cellsBox,
+    h("div.btns", {}, h("button.btn.sec", { onclick: async () => { p.cells.push({ id: uid(), code: "", out: "" }); await save(); drawCells(); } }, "+ Kod hücresi"),
+      h("button.btn.sec", { onclick: async () => { for (const [c, v] of [...views]) { await runCell(c, v); if (C.st.phase !== "on") break; } } }, "Tümünü çalıştır"))));
+}
+
+// ---------------- LLM sohbet ----------------
+const chatState = { busy: false, model: "off", pct: 0, stats: null };
+function groupOf(ms) {
+  const d0 = new Date(); d0.setHours(0, 0, 0, 0); const t = d0.getTime();
+  return ms >= t ? "Bugün" : ms >= t - 864e5 ? "Dün" : ms >= t - 7 * 864e5 ? "Son 7 gün" : "Daha eski";
+}
+async function Llm(chatId) {
+  const all = (await store.all("chats")).sort((a, b) => b.updated - a.updated);
+  if (!chatId) { const last = settings().lastChat; chatId = all.find(c => c.id === last)?.id || all[0]?.id || null; }
+  let chat = chatId ? all.find(c => c.id === chatId) : null;
+  if (chat) saveSettings({ lastChat: chat.id });
+  const root = h("div.chat");
+  const msgs = h("div.msgs");
+  const ta = h("textarea", { placeholder: "Mesaj yaz…", rows: 1, oninput: () => { ta.style.height = "auto"; ta.style.height = Math.min(160, ta.scrollHeight) + "px"; sendBtn.disabled = !ta.value.trim() || chatState.busy; } });
+  const sendBtn = h("button.send", { disabled: true, onclick: () => send(), "aria-label": "Gönder" }, icon("send"));
+  ta.addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey && matchMedia("(pointer:fine)").matches) { e.preventDefault(); send(); } });
+  const mstate = h("div.mstate");
+  const model = () => L.MODELS[settings().mode === "uncensored" ? "uncensored" : "censored"];
+  const drawState = () => {
+    const ph = C.st.phase;
+    let t, k = "";
+    if (chatState.model === "setup") { t = chatState.step === "indir" ? "Model indiriliyor · %" + (chatState.pct || 0) : chatState.step === "kur" ? "Model hazırlanıyor · kurulum" : "Model hazırlanıyor · yükleniyor"; k = "warn"; }
+    else if (ph === "asking") { t = "Açılıyor · GPU makinesi isteniyor"; k = "warn"; }
+    else if (ph === "on" && L.modelReady()) { t = model().name + (chatState.stats ? " · " + chatState.stats + " tok/s" : " · hazır"); k = "ok"; }
+    else if (ph === "on") { t = "Oturum açık · model yüklenmedi"; }
+    else t = "Model kapalı · mesaj yazınca başlar";
+    mstate.replaceChildren(...[pill(t, k), ph === "on" ? h("button.btn.sm.sec", { onclick: async () => { await C.closeGpu(); L.forgetModel(); drawState(); } }, "Kapat") : null].filter(Boolean));
+  };
+  onGpu(() => { if (C.st.phase !== "on") L.forgetModel(); drawState(); });
+  const drawMsgs = () => {
+    if (!chat || !chat.messages.length) {
+      msgs.replaceChildren(h("div.empty", {}, h("b", {}, model().name), "Mesaj yazınca GPU ve model kapalıysa kendiliğinden açılır (ilk açılış birkaç dakika sürer).", h("br"), h("br"), "Görsel de üretir: \"bir kedi resmi çiz\" yaz.", h("br"), h("br"), "Sohbetler yalnızca bu cihazda şifreli saklanır."));
+      return;
+    }
+    msgs.replaceChildren(...chat.messages.map(m => msgView(m)));
+    msgs.scrollTop = 1e9;
+  };
+  const msgView = m => {
+    if (m.role === "user") return h("div.bub.me", {}, m.text);
+    const b = h("div.bub.ai" + (m.error ? ".err" : "") + (m.pending ? ".dim" : ""), {}, m.text || (m.pending ? "…" : ""));
+    if (m.stats) b.append(h("span.ft", {}, m.stats + " tok/s"));
+    if (m.imgStatus === "gen") b.append(h("div.gen", {}, "Görsel üretiliyor…"));
+    else if (m.imgStatus === "err") b.append(h("div.gen", { style: { color: "var(--bad)" } }, m.imgErr || "Görsel üretilemedi"));
+    else if (m.image) {
+      const img = h("img", { alt: m.imgPrompt || "", onclick: () => go("#/gorsel/" + m.image) });
+      store.get("images", m.image).then(x => { if (x?.blob) img.src = URL.createObjectURL(x.blob); else img.replaceWith(h("div.gen", {}, "Görsel galeriden silinmiş.")); });
+      b.append(img);
+    }
+    m._el = b; return b;
+  };
+  const persist = async () => { if (!chat) return; chat.updated = Date.now(); const clean = { ...chat, messages: chat.messages.map(({ _el, pending, ...x }) => x) }; await store.put("chats", chat.id, clean); };
+  async function send() {
+    const text = ta.value.trim(); if (!text || chatState.busy) return;
+    if (!C.signedIn()) { try { await C.signIn(false); } catch (e) { toast(e.message); return; } }
+    if (setupMissing() === "cid" || setupMissing() === "br") { toast("Önce kurulumu bitir (Ayarlar)"); return; }
+    chatState.busy = true; sendBtn.disabled = true; ta.value = ""; ta.style.height = "auto";
+    if (!chat) { chat = { id: uid(), title: text.slice(0, 40), created: Date.now(), updated: Date.now(), messages: [] }; saveSettings({ lastChat: chat.id }); history.replaceState(null, "", "#/llm/" + chat.id); }
+    chat.messages.push({ role: "user", text, ts: Date.now() });
+    const ai = { role: "assistant", text: "", ts: Date.now(), pending: true };
+    chat.messages.push(ai); drawMsgs(); await persist();
+    const setText = t => { ai.text = t; if (ai._el) { ai._el.firstChild ? (ai._el.firstChild.textContent = t) : ai._el.append(t); } msgs.scrollTop = 1e9; };
+    try {
+      if (C.st.phase !== "on") { setText("Model hazırlanınca cevaplanacak…"); await C.openGpu(); }
+      if (!L.modelReady()) {
+        chatState.model = "setup"; chatState.step = "kur"; drawState();
+        setText("Model hazırlanıyor… (ilk açılışta birkaç dakika)");
+        await L.setupModel((s, pct) => { chatState.step = s; if (pct != null) chatState.pct = pct; drawState(); });
+        chatState.model = "on"; drawState();
+      }
+      ai.pending = false; if (ai._el) ai._el.className = "bub ai"; setText("");
+      const hist = chat.messages.filter(m => m !== ai && !m.error).slice(-30).map(m => ({ role: m.role, content: m.text }));
+      const r = await L.chat(hist, t => setText(L.hideTag(t)));
+      const sp = L.splitImage(r.text, text);
+      ai.text = sp.text || (sp.prompt ? "" : "(boş cevap)"); ai.stats = r.stats; chatState.stats = r.stats;
+      if (sp.prompt) { ai.imgPrompt = sp.prompt; ai.imgStatus = "gen"; }
+      drawMsgs(); drawState(); await persist();
+      if (sp.prompt) {
+        try {
+          const blob = await L.makeImage(sp.prompt);
+          const img = { id: uid(), prompt: sp.prompt, created: Date.now(), blob };
+          await store.put("images", img.id, img);
+          ai.image = img.id; ai.imgStatus = "done";
+        } catch (e) { ai.imgStatus = "err"; ai.imgErr = e.message; }
+        drawMsgs(); await persist();
+      }
+    } catch (e) {
+      chatState.model = C.st.phase === "on" && L.modelReady() ? "on" : "off";
+      ai.pending = false; ai.error = true; ai.text = "Hata: " + e.message; drawMsgs(); await persist(); drawState();
+    }
+    chatState.busy = false; sendBtn.disabled = !ta.value.trim();
+  }
+  // sol menü
+  const drawer = h("div.drawer"), scrim = h("div.scrim", { onclick: () => root.classList.remove("dopen") });
+  const drawDrawer = async () => {
+    const list = (await store.all("chats")).sort((a, b) => b.updated - a.updated);
+    const groups = {};
+    for (const c of list) (groups[groupOf(c.updated)] ||= []).push(c);
+    const items = [];
+    for (const g of ["Bugün", "Dün", "Son 7 gün", "Daha eski"]) if (groups[g]) {
+      items.push(h("div.dgrp", {}, g));
+      for (const c of groups[g]) {
+        const b = h("button.ditem" + (chat && c.id === chat.id ? ".on" : ""), { onclick: () => { root.classList.remove("dopen"); go("#/llm/" + c.id); } }, c.title || "Sohbet");
+        longPress(b, (x, y) => menuAt(x, y, [
+          { label: "Yeniden adlandır", on: async () => { const n = await prompt("Sohbet adı", c.title); if (n) { c.title = n; await store.put("chats", c.id, c); if (chat?.id === c.id) chat.title = n; drawDrawer(); } } },
+          { label: "Sil", danger: true, on: async () => { if (await confirmBox("Sohbet silinsin mi?", "Bu sohbet bu cihazdan kalıcı olarak silinir.")) { await store.del("chats", c.id); if (chat?.id === c.id) { saveSettings({ lastChat: "" }); go("#/llm/yeni"); } else drawDrawer(); } } },
+        ]));
+        items.push(b);
+      }
+    }
+    drawer.replaceChildren(
+      h("div.dh", {}, "Sohbetler"),
+      h("button.drow", { onclick: () => { root.classList.remove("dopen"); go("#/llm/yeni"); } }, icon("plus"), "Yeni sohbet"),
+      h("button.drow", { onclick: () => go("#/galeri") }, icon("img"), "Galeri"),
+      h("button.drow", { onclick: () => go("#/") }, icon("home"), "Ana sayfa"),
+      h("div.dlist", {}, items.length ? items : h("div.dgrp", {}, "Henüz sohbet yok.")),
+      h("div.dfoot", {}, "Sohbetler yalnızca bu cihazda, şifreli. Uzun basınca: yeniden adlandır / sil."));
+  };
+  // kaydırarak aç
+  let sx = null;
+  root.addEventListener("touchstart", e => { const x = e.touches[0].clientX; sx = x < 28 ? x : null; }, { passive: true });
+  root.addEventListener("touchmove", e => { if (sx != null && e.touches[0].clientX - sx > 60) { sx = null; drawDrawer(); root.classList.add("dopen"); } }, { passive: true });
+  const top = h("div.top", {}, ib("menu", () => { drawDrawer(); root.classList.add("dopen"); }, "Sohbetler"),
+    h("h1", {}, chat?.title || "LLM"), ib("plus", () => go("#/llm/yeni"), "Yeni sohbet"));
+  root.append(top, mstate, msgs, h("div.compose", {}, h("div.in2", {}, ta, sendBtn)), scrim, drawer);
+  root.style.height = "100dvh";
+  drawState(); drawMsgs();
+  mount(root);
+  if (C.signedIn() && C.st.phase === "off") C.refresh().catch(() => {});
+}
+
+// ---------------- Galeri ----------------
+async function Gallery() {
+  const imgs = (await store.all("images")).sort((a, b) => b.created - a.created);
+  const grid = h("div.grid", {}, ...imgs.map(x => h("img", { src: URL.createObjectURL(x.blob), alt: x.prompt, onclick: () => go("#/gorsel/" + x.id) })));
+  mount(screen("Galeri", {
+    back: true, actions: imgs.length ? [ib("trash", async () => {
+      if (await confirmBox("Tüm görseller silinsin mi?", imgs.length + " görsel bu cihazdan kalıcı olarak silinir. Geri alınamaz.", "Tümünü sil")) { await store.clear("images"); route(); }
+    }, "Tümünü sil")] : []
+  }, imgs.length ? grid : h("div.empty", {}, "Henüz görsel yok. LLM sohbetinde \"… resmi çiz\" yaz.")));
+}
+async function ImageView(id) {
+  const x = await store.get("images", id);
+  if (!x) return go("#/galeri");
+  const url = URL.createObjectURL(x.blob);
+  const file = () => new File([x.blob], "local-llm-" + id.slice(0, 8) + ".jpg", { type: x.blob.type || "image/jpeg" });
+  mount(screen("Görsel", { back: true },
+    h("img.big", { src: url, alt: x.prompt }),
+    h("div.sub", {}, x.prompt), h("div.dim", {}, ago(x.created)),
+    h("div.btns", {},
+      h("button.btn.sec", { onclick: async () => { try { await navigator.share({ files: [file()] }); } catch (e) { if (e.name !== "AbortError") toast("Paylaşılamadı"); } } }, "Paylaş"),
+      h("button.btn.sec", { onclick: () => { const a = h("a", { href: url, download: file().name }); document.body.append(a); a.click(); a.remove(); } }, "Telefona indir")),
+    h("button.btn.danger", { onclick: async () => { if (await confirmBox("Görsel silinsin mi?", "Bu cihazdan kalıcı olarak silinir. Geri alınamaz.")) { await store.del("images", id); history.back(); } } }, "Sil")));
+}
+
+// ---------------- yönlendirme ----------------
+async function route() {
+  for (const f of cleanup) try { f(); } catch (e) {} cleanup = [];
+  const p = location.hash.replace(/^#\/?/, "").split("/");
+  try {
+    switch (p[0]) {
+      case "": return await Home();
+      case "ayarlar": return await Settings();
+      case "kaynaklar": return await Resources();
+      case "projeler": return await Projects();
+      case "defter": return await Notebook(p[1]);
+      case "llm": return await Llm(p[1] === "yeni" ? "" : p[1], p[1] === "yeni");
+      case "galeri": return await Gallery();
+      case "gorsel": return await ImageView(p[1]);
+      default: go("#/");
+    }
+  } catch (e) { C.log("ekran", e.message); mount(screen("Hata", { back: "#/" }, h("div.err", {}, e.message))); }
+}
+
+(async () => {
+  await loadSettings();
+  // köprü sayfasındaki "Siteye bağla" butonu adresi ?kopru= ile getirir
+  const q = new URLSearchParams(location.search);
+  const k = q.get("kopru") || "";
+  if (/^https:\/\/[a-z0-9.-]+\.workers\.dev$/i.test(k)) { await saveSettings({ br: k }); history.replaceState(null, "", location.pathname + location.hash); setTimeout(() => toast("Köprü bağlandı ✓"), 300); }
+  C.log("sürüm", VER);
+  window.addEventListener("hashchange", route);
+  await route();
+  // daha önce giriş yapıldıysa sessizce dene
+  if (settings().cid && localStorage.getItem("signedOnce")) C.signIn(true).then(() => C.refresh()).then(() => { if (!location.hash || location.hash === "#/") route(); }).catch(() => {});
+})();
