@@ -11,6 +11,10 @@ const set = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 
 $("cid").value = get("cid");
 $("hft").value = get("hft");
+{ // köprü sayfasındaki "Siteye bağla" butonu adresi ?kopru= ile getirir
+  const k = new URLSearchParams(location.search).get("kopru") || "";
+  if (/^https:\/\/[a-z0-9.-]+\.workers\.dev$/i.test(k)) { set("br", k); history.replaceState(null, "", location.pathname); setTimeout(() => say("Köprü bağlandı ✓"), 0); }
+}
 $("br").value = get("br");
 $("save").onclick = () => { set("cid", $("cid").value.trim()); set("hft", $("hft").value.trim()); set("br", $("br").value.trim().replace(/\/+$/, "")); say("Kaydedildi"); };
 

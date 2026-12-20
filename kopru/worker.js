@@ -6,6 +6,11 @@ const CORS = {
   "Access-Control-Allow-Headers": "content-type,x-colab-runtime-proxy-token",
   "Access-Control-Max-Age": "3600",
 };
+const SITE = "https://happyguppy1.github.io/happyguppy-local-llm/";
+const PAGE = o => `<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Local LLM köprüsü</title></head>
+<body style="margin:0;background:#120d0b;color:#f3ede9;font:18px system-ui,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center">
+<div style="padding:24px"><p style="font-size:22px;font-weight:700">✓ Local LLM köprüsü çalışıyor</p>
+<a href="${SITE}?kopru=${encodeURIComponent(o)}" style="display:block;background:#ff4a1c;color:#fff;text-decoration:none;font-weight:700;padding:18px 28px;border-radius:14px;font-size:20px">Siteye bağla</a></div></body></html>`;
 const HOST = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.prod\.r\.colab\.dev$/;
 
 export default {
@@ -14,7 +19,7 @@ export default {
     const u = new URL(req.url);
     const parts = u.pathname.split("/");
     const host = (parts[1] || "").toLowerCase();
-    if (!HOST.test(host)) return new Response("Local LLM köprüsü çalışıyor", { headers: CORS });
+    if (!HOST.test(host)) return new Response(PAGE(u.origin), { headers: { ...CORS, "content-type": "text/html; charset=utf-8" } });
 
     const tok = req.headers.get("x-colab-runtime-proxy-token") || u.searchParams.get("_t");
     u.searchParams.delete("_t");
