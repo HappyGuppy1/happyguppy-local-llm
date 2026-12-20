@@ -1,10 +1,10 @@
-import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=8";
-import * as C from "./colab.js?v=8";
-import * as L from "./llm.js?v=8";
-import * as D from "./drive.js?v=8";
-import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=8";
+import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=9";
+import * as C from "./colab.js?v=9";
+import * as L from "./llm.js?v=9";
+import * as D from "./drive.js?v=9";
+import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=9";
 
-const VER = 8;
+const VER = 9;
 const GUIDE = {
   colab: "rehber/colab.html",
   kopru: "rehber/kopru.html",
@@ -67,7 +67,7 @@ async function Home() {
   onGpu(() => { statsRow.firstChild.querySelector("b").textContent = C.st.phase === "on" ? "1" : "0"; });
 }
 function step(n, text, done, url) {
-  return h("a", { href: url, target: "_blank", rel: "noopener", style: { textDecoration: "none", color: "inherit" } },
+  return h("a", { href: url, style: { textDecoration: "none", color: "inherit" } },
     h("div.row", { style: { padding: "6px 0" } }, h("span.pill" + (done ? ".ok" : ""), {}, h("i"), done ? "Tamam" : String(n)), h("span.grow", {}, text), h("span", { style: { color: "var(--accent)" } }, done ? "" : "Aç ↗")));
 }
 
@@ -84,7 +84,7 @@ async function Settings() {
       msg.textContent = "Kaydedildi ✓"; toast("Kaydedildi");
     }
   }, "Kaydet");
-  const link = (t, u) => h("a", { href: u, target: "_blank", rel: "noopener" }, t + " ↗");
+  const link = (t, u) => h("a", { href: u }, t + " →");
   const pass = h("input.in", { type: "password", placeholder: "Kasa şifresi (en az 6 karakter)", autocomplete: "new-password" });
   const kmsg = h("div.sub");
   const kasaBtn = (label, fn) => h("button.btn.sec", { onclick: async e => { e.target.disabled = true; kmsg.textContent = "…"; try { kmsg.textContent = await fn(); } catch (x) { kmsg.textContent = x.message; } e.target.disabled = false; } }, label);

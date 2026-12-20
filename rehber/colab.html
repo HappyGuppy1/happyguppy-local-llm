@@ -79,20 +79,37 @@ s:["Açık pencerede <b>Client ID</b> yanındaki ⧉'ye bas.","Aşağıdaki <b>C
 s:["<b>Google ile giriş yap</b> butonuna bas, hesabını seç.","<b>Google bu uygulamayı doğrulamadı</b> ekranında soldaki <b>Devam Et</b>'e bas.","<b>Local LLM, Google Hesabınıza erişim istiyor</b> ekranında iki izni de işaretle, <b>Devam Et</b>'e bas.","Bir <b>kasa şifresi</b> belirle ve iki kere yaz. Anahtarların bu şifreyle kilitlenip senin Google Drive'ına yedeklenir.","Yeni telefonda: Google ile giriş yap, kasa şifresini yaz, her şey geri gelir.","Şifreyi unutursan yedek açılmaz, anahtarları baştan yapıştırırsın."]},
 ];
 const m=document.getElementById("m"),pv=document.getElementById("prev"),nx=document.getElementById("next"),dots=document.getElementById("dots");
-let i=0;try{i=+localStorage.getItem("halo-adim")||0}catch(e){}
+let i=0;try{i=+localStorage.getItem("ll-adim-colab")||0}catch(e){}
 if(!(i>=0&&i<S.length))i=0;
 function draw(){const s=S[i];
 m.innerHTML=`<div class="k">Adım ${i} / ${S.length-1}</div><h1>${s.t}</h1><div class="ph">${s.img}</div>${s.u?`<a class="go" href="${s.u}" target="_blank" rel="noopener">${s.b} ↗</a>`:""}<ol>${s.s.map(x=>`<li>${x}</li>`).join("")}</ol>${s.f?`<div class="kf"><label>Client ID<input id="cid" autocomplete="off" placeholder="…apps.googleusercontent.com"></label><button id="kay" class="p" type="button">Kaydet</button><p class="note" id="kmsg">Örnek: bu kutu uygulamanın içinde çalışacak, bu sayfada hiçbir şey kaydedilmez.</p></div>`:""}${s.x?`<p class="note"><b>${s.x}</b></p>`:""}<p class="note">Çizim temsilidir, Google'ın ekranı biraz farklı görünebilir.</p>`;
 pv.disabled=i==0;nx.textContent=i==S.length-1?"Bitti":i==0?"Başla":"Sonraki adım";nx.disabled=false;
 dots.innerHTML=S.map((_,j)=>`<i class="${j<=i?"on":""}"></i>`).join("");
-try{localStorage.setItem("halo-adim",i)}catch(e){}scrollTo(0,0)}
+try{localStorage.setItem("ll-adim-colab",i)}catch(e){}scrollTo(0,0)}
 m.addEventListener("click",async e=>{const b=e.target.closest("b.c");if(!b)return;const t=b.firstChild.textContent.trim();try{await navigator.clipboard.writeText(t)}catch(x){const r=document.createRange();r.selectNodeContents(b.firstChild);getSelection().removeAllRanges();getSelection().addRange(r);try{document.execCommand("copy")}catch(y){}}b.classList.add("ok");setTimeout(()=>b.classList.remove("ok"),1500)});
-m.addEventListener("click",e=>{if(e.target.id=="kay"){document.getElementById("kmsg").textContent="Uygulamada burada kaydedilip bir sonraki adıma geçilecek."}});
 pv.onclick=()=>{if(i>0){i--;draw()}};
 nx.onclick=()=>{if(i<S.length-1){i++;draw()}};
 addEventListener("keydown",e=>{if(e.key=="ArrowRight")nx.click();if(e.key=="ArrowLeft")pv.click()});
 draw();
 }
+</script>
+<script type="module">
+import { loadSettings, saveSettings } from "../js/store.js?v=9";
+const KEY = "cid", OK = /\.apps\.googleusercontent\.com$/, BAD = "Bu bir Client ID değil. Sonu .apps.googleusercontent.com olmalı.";
+const s0 = await loadSettings();
+const box = document.getElementById("m"), nxb = document.getElementById("next");
+const fill = () => { const inp = box.querySelector(".kf input"); if (inp && !inp.value && s0[KEY]) inp.value = s0[KEY]; };
+new MutationObserver(fill).observe(box, { childList: true }); fill();
+box.addEventListener("click", async e => {
+  if (e.target.id !== "kay") return;
+  const inp = box.querySelector(".kf input"), msg = document.getElementById("kmsg");
+  const v = (inp.value || "").trim().replace(/\/+$/, "");
+  if (!OK.test(v)) { msg.textContent = BAD; msg.style.color = "#ff6b6b"; return; }
+  await saveSettings({ [KEY]: v }); s0[KEY] = v;
+  msg.textContent = "✓ Bağlandı, kaydedildi"; msg.style.color = "#22c55e";
+  setTimeout(() => nxb.click(), 800);
+});
+const old = nxb.onclick; nxb.onclick = e => { if (nxb.textContent === "Bitti") location.href = "../#/"; else old.call(nxb, e); };
 </script>
 </body>
 </html>

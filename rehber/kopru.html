@@ -122,11 +122,28 @@ dots.innerHTML=S.map((_,j)=>`<i class="${j<=i?"on":""}"></i>`).join("");
 try{localStorage.setItem("kopru-adim",i)}catch(e){}scrollTo(0,0)}
 m.addEventListener("click",async e=>{if(e.target.id=="kk"){await cp(document.getElementById("kod").textContent);e.target.textContent="Kopyalandı ✓";setTimeout(()=>e.target.textContent="Kodu kopyala",1500);return}
 const b=e.target.closest("b.c");if(!b)return;await cp(b.firstChild.textContent.trim());b.classList.add("ok");setTimeout(()=>b.classList.remove("ok"),1500)});
-m.addEventListener("click",e=>{if(e.target.id=="kay"){document.getElementById("kmsg").textContent="Sitede burada kaydedilir, köprü hazır."}});
 pv.onclick=()=>{if(i>0){i--;draw()}};
 nx.onclick=()=>{if(i<S.length-1){i++;draw()}};
 draw();
 }
+</script>
+<script type="module">
+import { loadSettings, saveSettings } from "../js/store.js?v=9";
+const KEY = "br", OK = /^https:\/\/[a-z0-9.-]+\.workers\.dev$/i, BAD = "Bu bir köprü adresi değil. https:// ile başlayıp .workers.dev ile bitmeli.";
+const s0 = await loadSettings();
+const box = document.getElementById("m"), nxb = document.getElementById("next");
+const fill = () => { const inp = box.querySelector(".kf input"); if (inp && !inp.value && s0[KEY]) inp.value = s0[KEY]; };
+new MutationObserver(fill).observe(box, { childList: true }); fill();
+box.addEventListener("click", async e => {
+  if (e.target.id !== "kay") return;
+  const inp = box.querySelector(".kf input"), msg = document.getElementById("kmsg");
+  const v = (inp.value || "").trim().replace(/\/+$/, "");
+  if (!OK.test(v)) { msg.textContent = BAD; msg.style.color = "#ff6b6b"; return; }
+  await saveSettings({ [KEY]: v }); s0[KEY] = v;
+  msg.textContent = "✓ Bağlandı, kaydedildi"; msg.style.color = "#22c55e";
+  setTimeout(() => nxb.click(), 800);
+});
+const old = nxb.onclick; nxb.onclick = e => { if (nxb.textContent === "Bitti") location.href = "../#/"; else old.call(nxb, e); };
 </script>
 </body>
 </html>
