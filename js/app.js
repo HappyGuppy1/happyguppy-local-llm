@@ -1,15 +1,12 @@
-import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=9";
-import * as C from "./colab.js?v=9";
-import * as L from "./llm.js?v=9";
-import * as D from "./drive.js?v=9";
-import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=9";
+import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=10";
+import * as C from "./colab.js?v=10";
+import * as L from "./llm.js?v=10";
+import * as D from "./drive.js?v=10";
+import { GUIDES } from "./guides.js?v=10";
+import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=10";
 
-const VER = 9;
-const GUIDE = {
-  colab: "rehber/colab.html",
-  kopru: "rehber/kopru.html",
-  hf: "rehber/hf.html",
-};
+const VER = 10;
+const GUIDE = { colab: "#/rehber/colab", kopru: "#/rehber/kopru", hf: "#/rehber/hf" };
 const app = document.getElementById("app");
 let cleanup = [];
 function mount(el) { app.replaceChildren(el); scrollTo(0, 0); }
@@ -372,6 +369,58 @@ async function ImageView(id) {
 }
 
 // ---------------- yönlendirme ----------------
+
+// ---------------- Kurulum rehberi (adım adım) ----------------
+const CHECK = {
+  cid: [/^[0-9]+-[a-z0-9]+\.apps\.googleusercontent\.com$/i, "Bu bir Client ID değil. Sonu .apps.googleusercontent.com olmalı."],
+  hft: [/^hf_[A-Za-z0-9]{20,}$/, "Bu bir Hugging Face token değil. hf_ ile başlamalı."],
+  br: [/^https:\/\/[a-z0-9.-]+\.workers\.dev$/i, "Bu bir köprü adresi değil. https:// ile başlayıp .workers.dev ile bitmeli."],
+};
+const LABEL = { cid: "Client ID", hft: "Hugging Face token", br: "Köprü adresi" };
+async function Guide(name) {
+  const G = GUIDES[name]; if (!G) return go("#/");
+  const S = G.steps, sk = "ll-adim-" + name;
+  let i = +localStorage.getItem(sk) || 0; if (!(i >= 0 && i < S.length)) i = 0;
+  let kod = "";
+  const dots = h("div.gdots"), main = h("div.guide"), prev = h("button.btn.sec", { onclick: () => { if (i > 0) { i--; draw(); } } }, "Geri");
+  const next = h("button.btn", { onclick: () => { if (i < S.length - 1) { i++; draw(); } else { localStorage.removeItem(sk); go("#/"); } } });
+  const copy = async (t, el) => { try { await navigator.clipboard.writeText(t); } catch (e) { const a = h("textarea", { value: t }); document.body.append(a); a.select(); try { document.execCommand("copy"); } catch (x) {} a.remove(); } if (el) { el.classList.add("ok"); setTimeout(() => el.classList.remove("ok"), 1500); } };
+  main.addEventListener("click", e => { const b = e.target.closest("b.c"); if (b) copy(b.firstChild.textContent.trim(), b); });
+  function draw() {
+    const s = S[i], key = G.key;
+    localStorage.setItem(sk, i);
+    const parts = [h("div.gk", {}, "Adım " + i + " / " + (S.length - 1)), h("h2", {}, s.t), h("div.ph", { html: s.img })];
+    if (s.u) parts.push(h("a.go", { href: s.u, target: "_blank", rel: "noopener" }, s.b + " ↗"));
+    if (s.k) { const kb = h("button.btn.ok", { onclick: async () => { if (!kod) kod = await (await fetch("kopru/worker.js?v=" + VER)).text(); await copy(kod); kb.textContent = "Kopyalandı ✓"; setTimeout(() => kb.textContent = "Kodu kopyala", 1500); } }, "Kodu kopyala"); parts.push(kb); }
+    parts.push(h("ol", { html: s.s.map(x => "<li>" + x + "</li>").join("") }));
+    if (s.f) {
+      const msg = h("div.sub"), inp = h("input.in", { value: settings()[key] || "", autocomplete: "off", spellcheck: false, type: key === "hft" ? "password" : "text", placeholder: LABEL[key] });
+      const save = h("button.btn", { onclick: async () => {
+        const v = inp.value.trim().replace(/\/+$/, "");
+        if (!CHECK[key][0].test(v)) { msg.textContent = CHECK[key][1]; msg.style.color = "var(--bad)"; return; }
+        await saveSettings({ [key]: v }); msg.textContent = "✓ Kaydedildi"; msg.style.color = "var(--ok)";
+        setTimeout(() => next.click(), 700);
+      } }, "Kaydet");
+      parts.push(h("div.card", {}, h("b", {}, LABEL[key]), inp, save, msg));
+    }
+    if (name === "colab" && i === S.length - 1) {
+      const err = h("div.sub");
+      const b = h("button.btn", { onclick: async () => { try { await C.signIn(); b.textContent = "✓ Giriş yapıldı"; b.disabled = true; err.textContent = ""; } catch (e) { err.textContent = e.message; err.style.color = "var(--bad)"; } } }, C.signedIn() ? "✓ Giriş yapıldı" : "Google ile giriş yap");
+      if (C.signedIn()) b.disabled = true;
+      parts.push(h("div.card", {}, b, err));
+    }
+    if (s.x) parts.push(h("p.gn", {}, h("b", {}, s.x)));
+    parts.push(h("p.gn", {}, "Çizim temsilidir, gerçek ekran biraz farklı görünebilir."));
+    main.replaceChildren(...parts);
+    prev.disabled = i === 0;
+    next.textContent = i === S.length - 1 ? "Bitti" : i === 0 ? "Başla" : "Sonraki adım";
+    dots.replaceChildren(...S.map((_, j) => h("i" + (j <= i ? ".on" : ""))));
+    scrollTo(0, 0);
+  }
+  draw();
+  mount(screen(G.title, { back: "#/", actions: [dots] }, main, h("div.gnav", {}, prev, next)));
+}
+
 async function route() {
   for (const f of cleanup) try { f(); } catch (e) {} cleanup = [];
   const p = location.hash.replace(/^#\/?/, "").split("/");
@@ -385,6 +434,7 @@ async function route() {
       case "llm": return await Llm(p[1] === "yeni" ? "" : p[1], p[1] === "yeni");
       case "galeri": return await Gallery();
       case "gorsel": return await ImageView(p[1]);
+      case "rehber": return await Guide(p[1]);
       default: go("#/");
     }
   } catch (e) { C.log("ekran", e.message); mount(screen("Hata", { back: "#/" }, h("div.err", {}, e.message))); }
