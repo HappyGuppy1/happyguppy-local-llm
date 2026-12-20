@@ -11,7 +11,15 @@ const set = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 
 $("cid").value = get("cid");
 $("hft").value = get("hft");
-$("save").onclick = () => { set("cid", $("cid").value.trim()); set("hft", $("hft").value.trim()); say("Kaydedildi"); };
+$("br").value = get("br");
+$("save").onclick = () => { set("cid", $("cid").value.trim()); set("hft", $("hft").value.trim()); set("br", $("br").value.trim().replace(/\/+$/, "")); say("Kaydedildi"); };
+
+// Colab makinesine köprü üzerinden gidilir (tarayıcı gerekli başlığı kendisi gönderemiyor)
+function bridge() {
+  const b = get("br");
+  if (!/^https:\/\//.test(b)) throw new Error("Önce köprü adresini yapıştır ve Kaydet");
+  return b + "/" + new URL(st.runtime.connectionInfo.url).host;
+}
 
 let tc = null;
 function tokenClient() {
@@ -82,23 +90,12 @@ $("close").onclick = async () => {
 
 // Jupyter on the runtime
 async function rfetch(path, opt = {}) {
-  const ci = st.runtime.connectionInfo, base = ci.url;
-  const tries = [
-    ["header", base + path, { "X-Colab-Runtime-Proxy-Token": ci.token }],
-    ["query", base + path + (path.includes("?") ? "&" : "?") + "token=" + encodeURIComponent(ci.token), {}]
-  ];
-  let last;
-  for (const [how, url, h] of tries) {
-    if (st.how && st.how !== how) continue;
-    try {
-      const r = await fetch(url, { ...opt, headers: { "Content-Type": "application/json", ...h } });
-      const t = await r.text();
-      log("proxy", how, opt.method || "GET", path, r.status, t.slice(0, 200));
-      if (r.ok) { st.how = how; return t ? JSON.parse(t) : {}; }
-      last = new Error("Makine cevabı " + r.status);
-    } catch (e) { log("proxy", how, path, "HATA", e.message); last = e; }
-  }
-  throw last;
+  const ci = st.runtime.connectionInfo;
+  const r = await fetch(bridge() + path, { ...opt, headers: { "Content-Type": "application/json", "X-Colab-Runtime-Proxy-Token": ci.token } });
+  const t = await r.text();
+  log("makine", opt.method || "GET", path, r.status, t.slice(0, 200));
+  if (!r.ok) throw new Error("Makine cevabı " + r.status);
+  return t ? JSON.parse(t) : {};
 }
 
 function uuid() { return crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2); }
@@ -111,7 +108,7 @@ async function kernel() {
     log("kernel:", st.kernel);
   }
   const ci = st.runtime.connectionInfo;
-  const ws = new WebSocket(ci.url.replace(/^http/, "ws") + "/api/kernels/" + st.kernel + "/channels?token=" + encodeURIComponent(ci.token));
+  const ws = new WebSocket(bridge().replace(/^http/, "ws") + "/api/kernels/" + st.kernel + "/channels?_t=" + encodeURIComponent(ci.token));
   st.ws = ws;
   await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = () => no(new Error("Makineye canlı bağlantı kurulamadı")); setTimeout(() => no(new Error("Bağlantı zaman aşımı")), 20000); });
   log("websocket açık");
