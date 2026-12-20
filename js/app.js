@@ -1,11 +1,11 @@
-import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=13";
-import * as C from "./colab.js?v=13";
-import * as L from "./llm.js?v=13";
-import * as D from "./drive.js?v=13";
-import { GUIDES } from "./guides.js?v=13";
-import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=13";
+import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=14";
+import * as C from "./colab.js?v=14";
+import * as L from "./llm.js?v=14";
+import * as D from "./drive.js?v=14";
+import { GUIDES } from "./guides.js?v=14";
+import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=14";
 
-const VER = 13;
+const VER = 14;
 const GUIDE = { colab: "#/rehber/colab", kopru: "#/rehber/kopru", hf: "#/rehber/hf" };
 const app = document.getElementById("app");
 let cleanup = [];
@@ -462,8 +462,8 @@ async function route() {
   const k = q.get("kopru") || "";
   if (/^https:\/\/[a-z0-9.-]+\.workers\.dev$/i.test(k)) { await saveSettings({ br: k }); history.replaceState(null, "", location.pathname + location.hash); setTimeout(() => toast("Köprü bağlandı ✓"), 300); }
   C.log("sürüm", VER);
+  const had = await C.restoreToken(); // yenilemede tekrar giriş istemesin
   window.addEventListener("hashchange", route);
   await route();
-  // daha önce giriş yapıldıysa sessizce dene
-  if (settings().cid && localStorage.getItem("signedOnce")) C.signIn(true).then(() => C.refresh()).then(() => { if (!location.hash || location.hash === "#/") route(); }).catch(() => {});
+  if (had) C.refresh().then(() => { if (!location.hash || location.hash === "#/") route(); }).catch(() => {});
 })();

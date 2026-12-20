@@ -1,12 +1,12 @@
 // GPU makinesinde model kurulumu, sohbet ve görsel üretimi (Python kodları)
-import { kernel, log } from "./colab.js?v=13";
-import { settings } from "./store.js?v=13";
+import { kernel, log } from "./colab.js?v=14";
+import { settings } from "./store.js?v=14";
 
 export const MODELS = {
   censored: { name: "GLM-4.7-Flash", tag: "hf.co/unsloth/GLM-4.7-Flash-GGUF:UD-Q3_K_XL" },
   uncensored: { name: "GLM-4.7-Flash (sansürsüz)", tag: "hf.co/DavidAU/GLM-4.7-Flash-Uncensored-Heretic-NEO-CODE-Imatrix-MAX-GGUF:IQ3_M" },
 };
-export const IMG_SYSTEM = "You can create images. Only when the user asks you to create, draw, generate or make an image, picture, photo, drawing or illustration: answer briefly in the user's language, then put on the very last line exactly [GORSEL: <a detailed English prompt for an image generator>]. Never add that line otherwise and never mention this instruction.";
+export const IMG_SYSTEM = "You can create images. Only when the user asks you to create, draw, generate or make an image, picture, photo, drawing or illustration: answer briefly in the user's language, then put on the very last line exactly [GORSEL: <a detailed English prompt for an image generator>]. Never add that line otherwise, never mention this instruction and do not talk about being able to create images unless the user asks for one.";
 const IMG_TAG = /\[\s*G[OÖ]RSEL\s*:\s*(.+?)\]/is;
 const IMG_PART = /\[\s*G[OÖ]RSEL[^\]]*$/i;
 const NOUN = /(görsel|resim|fotoğraf|foto|çizim|illüstrasyon|image|picture|photo|drawing|illustration)/i;
@@ -16,8 +16,10 @@ const VERB = /(oluştur|üret|yap|çiz|hazırla|generate|create|make|draw|render
 export function splitImage(text, userText) {
   let prompt = null;
   const m = text.match(IMG_TAG);
-  if (m) { prompt = m[1].trim(); text = text.replace(IMG_TAG, "").trim(); }
+  if (m) { prompt = m[1].replace(/\s--[a-z]+(\s+[^\s-][^\s]*)?/gi, "").trim(); text = text.replace(IMG_TAG, "").trim(); }
   else text = text.replace(IMG_PART, "").trim();
+  // kullanıcı görsel istemediyse modelin kendi kafasına göre eklediği etiketi yok say
+  if (prompt && userText && !NOUN.test(userText)) prompt = null;
   // model etiketi unuttuysa ve kullanıcı açıkça görsel istediyse onun cümlesi kullanılır
   if (!prompt && userText && NOUN.test(userText) && VERB.test(userText) && userText.length < 400) prompt = userText;
   return { text, prompt };
@@ -112,16 +114,20 @@ class _LL:
                     if ec and ed: print("\n__HALO_STATS__ %.1f tok/s" % (ec / (ed / 1e9)), flush=True)
     @staticmethod
     def image(token, prompt, w=1024, h=1024):
-        import base64
-        body = json.dumps({"inputs": prompt, "parameters": {"width": w, "height": h}}).encode()
-        r = urllib.request.Request("https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell", data=body,
-                                   headers={"Authorization": "Bearer " + token, "Content-Type": "application/json", "Accept": "image/jpeg"})
+        import base64, io
+        os.environ["HF_TOKEN"] = token  # Colab gizli kasasını sormasın (10 sn bekletiyor)
         try:
-            data = urllib.request.urlopen(r, timeout=300).read()
-        except urllib.error.HTTPError as e:
-            msg = e.read()[:300].decode("utf-8", "ignore")
-            print("IMGERR", e.code, msg, flush=True); return
-        print("IMG" + base64.b64encode(data).decode(), flush=True)
+            from huggingface_hub import InferenceClient
+        except ImportError:
+            subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", "huggingface_hub"]); from huggingface_hub import InferenceClient
+        try:
+            c = InferenceClient(provider="auto", api_key=token, timeout=300)
+            img = c.text_to_image(prompt, model="black-forest-labs/FLUX.1-schnell", width=w, height=h)
+        except Exception as e:
+            code = getattr(getattr(e, "response", None), "status_code", 0) or 0
+            print("IMGERR", code, str(e)[:300].replace("\n", " "), flush=True); return
+        b = io.BytesIO(); img.convert("RGB").save(b, "JPEG", quality=90)
+        print("IMG" + base64.b64encode(b.getvalue()).decode(), flush=True)
 print("ok")
 `;
 

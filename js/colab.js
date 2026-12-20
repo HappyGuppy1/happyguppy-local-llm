@@ -1,5 +1,5 @@
 // Google girişi + resmi Colab API + köprü üzerinden Jupyter çekirdeği
-import { settings } from "./store.js?v=13";
+import { settings, store } from "./store.js?v=14";
 
 const API = "https://colaboratory.googleapis.com/v1beta";
 const SCOPES = "https://www.googleapis.com/auth/colaboratory https://www.googleapis.com/auth/drive.appdata";
@@ -25,6 +25,11 @@ function gisReady() {
     }, 100);
   });
 }
+// Sayfa yenilense de 1 saatlik giriş korunur (şifreli, yalnız bu cihazda)
+export async function restoreToken() {
+  try { const t = await store.get("kv", "tok"); if (t && t.exp > Date.now() + 60e3) { st.token = t.token; st.exp = t.exp; emit(); } } catch (e) {}
+  return signedIn();
+}
 export function signedIn() { return !!st.token && Date.now() < st.exp; }
 export async function signIn(silent = false) {
   const cid = settings().cid;
@@ -38,6 +43,7 @@ export async function signIn(silent = false) {
         if (r.error) { w && w.no(new Error(r.error === "access_denied" ? "Giriş reddedildi" : "Giriş hatası: " + r.error)); return; }
         st.token = r.access_token; st.exp = Date.now() + (r.expires_in - 120) * 1000;
         localStorage.setItem("signedOnce", "1");
+        store.put("kv", "tok", { token: st.token, exp: st.exp }).catch(() => {});
         emit(); w && w.ok();
       },
       error_callback: e => { const w = waiting; waiting = null; w && w.no(new Error(e.type === "popup_closed" ? "Giriş penceresi kapandı" : "Giriş açılamadı")); },
@@ -57,7 +63,7 @@ export async function api(path, opt = {}) {
   let j = {}; try { j = txt ? JSON.parse(txt) : {}; } catch (e) { j = { raw: txt }; }
   if (!r.ok) {
     log("api", path, r.status, j.error?.message || txt.slice(0, 200));
-    if (r.status === 401) { st.token = null; emit(); }
+    if (r.status === 401) { st.token = null; store.del("kv", "tok").catch(() => {}); emit(); }
     const m = j.error?.message || ("HTTP " + r.status);
     throw new Error(/quota|exhaust|unavailable|capacity|RESOURCE/i.test(m) ? "Google GPU kotası dolu, sonra dene" : m);
   }
