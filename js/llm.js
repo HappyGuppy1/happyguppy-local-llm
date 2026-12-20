@@ -1,6 +1,6 @@
 // GPU makinesinde model kurulumu, sohbet ve görsel üretimi (Python kodları)
-import { kernel, log } from "./colab.js?v=12";
-import { settings } from "./store.js?v=12";
+import { kernel, log } from "./colab.js?v=13";
+import { settings } from "./store.js?v=13";
 
 export const MODELS = {
   censored: { name: "GLM-4.7-Flash", tag: "hf.co/unsloth/GLM-4.7-Flash-GGUF:UD-Q3_K_XL" },
@@ -42,15 +42,36 @@ class _LL:
         r = urllib.request.Request(_LL.URL + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
         return urllib.request.urlopen(r, timeout=timeout)
     @staticmethod
+    def install():
+        # Ollama'yı GitHub'dan indirip /usr/local'a açar (install.sh yok, apt yok)
+        import tarfile
+        try:
+            import zstandard
+        except ImportError:
+            subprocess.run([sys.executable, "-m", "pip", "install", "-q", "zstandard"], check=True)
+            import zstandard
+        url = "https://github.com/ollama/ollama/releases/latest/download/ollama-linux-amd64.tar.zst"
+        r = urllib.request.urlopen(url, timeout=120)
+        total = int(r.headers.get("Content-Length") or 0)
+        class _P:
+            def __init__(s, f): s.f = f; s.n = 0; s.last = -1
+            def read(s, k=-1):
+                d = s.f.read(k); s.n += len(d)
+                if total:
+                    p = s.n * 100 // total
+                    if p != s.last and p % 5 == 0: print("KURYUZDE", p, flush=True); s.last = p
+                return d
+        with zstandard.ZstdDecompressor().stream_reader(_P(r)) as z:
+            with tarfile.open(fileobj=z, mode="r|") as t:
+                t.extractall("/usr/local")
+        if not os.path.exists("/usr/local/bin/ollama"):
+            raise RuntimeError("Ollama kurulamadı: dosya açılmadı")
+        os.chmod("/usr/local/bin/ollama", 0o755)
+    @staticmethod
     def setup(tag):
         if not shutil.which("ollama"):
             print("ADIM kur", flush=True)
-            if not shutil.which("zstd"):
-                subprocess.run("apt-get update -qq >/dev/null 2>&1; DEBIAN_FRONTEND=noninteractive apt-get install -y -qq zstd pciutils >/dev/null 2>&1", shell=True)
-            r = subprocess.run("curl -fsSL https://ollama.com/install.sh | sh", shell=True, capture_output=True, text=True)
-            if not shutil.which("ollama"):
-                tail = (r.stdout + r.stderr).strip().splitlines()[-6:]
-                print("\n".join(tail)); raise RuntimeError("Ollama kurulamadı: " + (tail[-1] if tail else "bilinmeyen hata"))
+            _LL.install()
         if not _LL.up():
             env = dict(os.environ, OLLAMA_KEEP_ALIVE="-1", OLLAMA_CONTEXT_LENGTH="16384", OLLAMA_FLASH_ATTENTION="1")
             subprocess.Popen(["nice", "-n", "15", "ollama", "serve"], env=env, stdout=open("/content/ollama.log", "a"), stderr=subprocess.STDOUT, start_new_session=True)
@@ -120,6 +141,7 @@ export async function setupModel(onStep) {
       for (const line of t.split("\n")) {
         const s = line.trim();
         if (s.startsWith("ADIM ")) onStep(s.slice(5));
+        else if (s.startsWith("KURYUZDE ")) onStep("kur", +s.slice(9));
         else if (s.startsWith("YUZDE ")) onStep("indir", +s.slice(6));
         else if (s === "HAZIR") { ok = true; onStep("hazir"); }
         else if (s) err += s + "\n";

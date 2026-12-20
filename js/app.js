@@ -1,11 +1,11 @@
-import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=12";
-import * as C from "./colab.js?v=12";
-import * as L from "./llm.js?v=12";
-import * as D from "./drive.js?v=12";
-import { GUIDES } from "./guides.js?v=12";
-import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=12";
+import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=13";
+import * as C from "./colab.js?v=13";
+import * as L from "./llm.js?v=13";
+import * as D from "./drive.js?v=13";
+import { GUIDES } from "./guides.js?v=13";
+import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=13";
 
-const VER = 12;
+const VER = 13;
 const GUIDE = { colab: "#/rehber/colab", kopru: "#/rehber/kopru", hf: "#/rehber/hf" };
 const app = document.getElementById("app");
 let cleanup = [];
@@ -422,6 +422,19 @@ async function Guide(name) {
   mount(screen(G.title, { back: "#/", actions: [dots] }, main, h("div.gnav", {}, prev, next)));
 }
 
+// Geliştirici testi: kısa ömürlü giriş anahtarını kopyalar (1 saat geçerli)
+async function TestKey() {
+  const msg = h("div.sub");
+  const b = h("button.btn", { onclick: async () => {
+    try { if (!C.signedIn()) await C.signIn(false);
+      const j = JSON.stringify({ t: C.st.token, br: settings().br });
+      try { await navigator.clipboard.writeText(j); } catch (e) { const a = h("textarea", { value: j }); document.body.append(a); a.select(); document.execCommand("copy"); a.remove(); }
+      b.textContent = "Kopyalandı ✓"; msg.textContent = "Claude'a yapıştır. 1 saat sonra kendiliğinden geçersiz olur.";
+    } catch (e) { msg.textContent = e.message; }
+  } }, "Test anahtarını kopyala");
+  mount(screen("Test", { back: "#/" }, h("div.card", {}, b, msg)));
+}
+
 async function route() {
   for (const f of cleanup) try { f(); } catch (e) {} cleanup = [];
   const p = location.hash.replace(/^#\/?/, "").split("/");
@@ -436,6 +449,7 @@ async function route() {
       case "galeri": return await Gallery();
       case "gorsel": return await ImageView(p[1]);
       case "rehber": return await Guide(p[1]);
+      case "test": return await TestKey();
       default: go("#/");
     }
   } catch (e) { C.log("ekran", e.message); mount(screen("Hata", { back: "#/" }, h("div.err", {}, e.message))); }
