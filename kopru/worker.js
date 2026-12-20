@@ -9,7 +9,7 @@ const CORS = {
 const SITE = "https://happyguppy1.github.io/happyguppy-local-llm/";
 const PAGE = o => `<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Local LLM köprüsü</title></head>
 <body style="margin:0;background:#120d0b;color:#f3ede9;font:18px system-ui,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;text-align:center">
-<div style="padding:24px"><p style="font-size:22px;font-weight:700">✓ Local LLM köprüsü çalışıyor</p>
+<div style="padding:24px"><p style="font-size:22px;font-weight:700">✓ Local LLM köprüsü çalışıyor</p><p style="color:#b9aea8;font-size:14px">sürüm 2</p>
 <a href="${SITE}?kopru=${encodeURIComponent(o)}" style="display:block;background:#ff4a1c;color:#fff;text-decoration:none;font-weight:700;padding:18px 28px;border-radius:14px;font-size:20px">Siteye bağla</a></div></body></html>`;
 const HOST = /^[a-z0-9-]+(\.[a-z0-9-]+)*\.prod\.r\.colab\.dev$/;
 
@@ -26,7 +26,7 @@ export default {
     const target = "https://" + host + "/" + parts.slice(2).join("/") + u.search;
 
     const h = new Headers();
-    for (const k of ["content-type", "accept", "upgrade", "connection", "sec-websocket-key", "sec-websocket-version", "sec-websocket-protocol", "sec-websocket-extensions"]) {
+    for (const k of ["content-type", "accept", "upgrade", "connection", "sec-websocket-key", "sec-websocket-version", "sec-websocket-protocol"]) {
       const v = req.headers.get(k);
       if (v) h.set(k, v);
     }
