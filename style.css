@@ -1,0 +1,18 @@
+:root{color-scheme:dark;--bg:#120d0b;--card:#1d1613;--line:#33261f;--ink:#f3ede9;--mut:#b9aea8;--acc:#ff4a1c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+header{background:var(--acc);color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;font-size:20px}
+header span{font-size:13px}
+main{max-width:640px;margin:0 auto;padding:12px 16px 60px}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0}
+h2{margin:0 0 10px;font-size:19px}
+label{display:block;font-weight:600;margin:8px 0}
+input,textarea{display:block;width:100%;margin-top:4px;font:16px ui-monospace,monospace;padding:10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+button{min-height:46px;padding:0 16px;border-radius:12px;border:2px solid var(--ink);background:none;color:var(--ink);font:700 16px system-ui;margin:6px 0;width:100%}
+button.p{background:var(--acc);border-color:var(--acc);color:#fff}
+button:disabled{opacity:.35}
+.row{display:flex;gap:10px}.row button{flex:1}
+.state{font-weight:700}
+.note{color:var(--mut);font-size:14px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#000;border-radius:10px;padding:10px;font-size:13px;min-height:1em}
+details{margin-top:12px;color:var(--mut)}
