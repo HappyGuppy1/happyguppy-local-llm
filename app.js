@@ -1,6 +1,5 @@
 {
 const $ = id => document.getElementById(id);
-const BRIDGE = "https://local-llm-kopru.historyecho80.workers.dev";
 const API = "https://colaboratory.googleapis.com/v1beta";
 const SCOPES = "https://www.googleapis.com/auth/colaboratory https://www.googleapis.com/auth/drive.appdata";
 const st = { token: null, exp: 0, runtime: null, kernel: null };
@@ -12,11 +11,14 @@ const set = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 
 $("cid").value = get("cid");
 $("hft").value = get("hft");
-$("save").onclick = () => { set("cid", $("cid").value.trim()); set("hft", $("hft").value.trim()); say("Kaydedildi"); };
+$("br").value = get("br");
+$("save").onclick = () => { set("cid", $("cid").value.trim()); set("hft", $("hft").value.trim()); set("br", $("br").value.trim().replace(/\/+$/, "")); say("Kaydedildi"); };
 
 // Colab makinesine köprü üzerinden gidilir (tarayıcı gerekli başlığı kendisi gönderemiyor)
 function bridge() {
-  return BRIDGE + "/" + new URL(st.runtime.connectionInfo.url).host;
+  const b = get("br");
+  if (!/^https:\/\//.test(b)) throw new Error("Önce köprü adresini yapıştır ve Kaydet");
+  return b + "/" + new URL(st.runtime.connectionInfo.url).host;
 }
 
 let tc = null;
