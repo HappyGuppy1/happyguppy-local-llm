@@ -1,0 +1,6 @@
+diffusers>=0.35
+transformers
+accelerate
+safetensors
+sentencepiece
+protobuf

@@ -1,11 +1,12 @@
-import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=20";
-import * as C from "./colab.js?v=20";
-import * as L from "./llm.js?v=20";
-import * as Y from "./sync.js?v=20";
-import { GUIDES } from "./guides.js?v=20";
-import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=20";
+import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=21";
+import * as C from "./colab.js?v=21";
+import * as L from "./llm.js?v=21";
+import * as Y from "./sync.js?v=21";
+import * as SP from "./space.js?v=21";
+import { GUIDES } from "./guides.js?v=21";
+import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=21";
 
-const VER = 20;
+const VER = 21;
 const GUIDE = { colab: "#/rehber/colab", kopru: "#/rehber/kopru", hf: "#/rehber/hf" };
 const app = document.getElementById("app");
 let cleanup = [];
@@ -123,7 +124,7 @@ async function Settings() {
     h("div.card", {}, seg([["censored", "Sansürlü"], ["uncensored", "Sansürsüz"]], s.mode, v => { saveSettings({ mode: v }); toast("Model bir sonraki mesajda değişir"); }),
       h("div.sub", {}, "Sansürlü: normal GLM-4.7-Flash. Sansürsüz: aynı modelin ret davranışı kaldırılmış sürümü (siber güvenlik çalışmaları için). Model bir sonraki mesajda değişir.")),
     h("div.label", {}, "Görsel üretme"),
-    h("div.card", {}, h("div.sub", {}, "Sansürlü. Önce Hugging Face (FLUX.1-schnell) denenir; ücretsiz hak yoksa Colab GPU'sunda üretilir (ilk görsel ~1 dk). Sohbette \"bir kedi resmi çiz\" gibi yazınca üretilir. Görseller kendi gizli Hugging Face deponda şifreli durur.")),
+    h("div.card", {}, imgState(), h("div.sub", {}, "Sansürlü FLUX.1-schnell, senin Hugging Face hesabındaki ücretsiz GPU servisinde (site kendisi kurar). Servis hazır değilse ya da günlük ücretsiz kota bittiyse Colab GPU'nda daha basit bir modelle üretilir. Sohbette \"bir kedi resmi çiz\" gibi yazınca üretilir. Görseller kendi gizli Hugging Face deponda şifreli durur.")),
     h("div.label", {}, "Oturum"),
     h("div.card", {},
       h("b", {}, "Boşta kalınca kapat"), seg([[15, "15 dk"], [30, "30 dk"], [60, "1 sa"]], s.idle, v => saveSettings({ idle: v })),
@@ -510,7 +511,24 @@ async function route() {
     if (["", "galeri", "llm", "ayarlar"].includes(r) && !chatState.busy && document.activeElement?.tagName !== "TEXTAREA" && document.activeElement?.tagName !== "INPUT") route();
   });
   Y.start();
+  if (settings().hft) SP.licenseOk().then(ok => ok && SP.ensureSpace()).catch(e => C.log("görsel servisi", e.message));
   window.addEventListener("hashchange", route);
   await route();
   if (had) C.refresh().then(() => { if (!location.hash || location.hash === "#/") route(); }).catch(() => {});
 })();
+
+function imgState() {
+  const box = h("div", { style: { marginBottom: "8px" } }, h("b", {}, "Görsel servisi: "), "bakılıyor…");
+  const set = (...k) => box.replaceChildren(h("b", {}, "Görsel servisi: "), ...k);
+  (async () => {
+    if (!settings().hft) return set("önce Hugging Face token gir");
+    if (!(await SP.licenseOk())) return set("FLUX lisansını kabul etmen lazım. ", h("a", { href: SP.LICENSE_URL, target: "_blank" }, "Lisans sayfasını aç"), " → Agree and access repository");
+    try {
+      const { id } = await SP.ensureSpace(); const st = await SP.status(id);
+      const T = { RUNNING: "✓ hazır", BUILDING: "kuruluyor (ilk kurulum 5-10 dk)…", APP_STARTING: "açılıyor…", SLEEPING: "uyuyor, ilk görselde uyanır", PAUSED: "durdurulmuş" };
+      if (/ERROR/.test(st.stage)) { SP.wake(id); return set("hata verdi, yeniden başlatıldı. ", h("a", { href: "https://huggingface.co/spaces/" + id, target: "_blank" }, "Servisi aç")); }
+      set(T[st.stage] || st.stage, " ", h("a", { href: "https://huggingface.co/spaces/" + id, target: "_blank" }, "Servisi aç"));
+    } catch (e) { set("kurulamadı: " + e.message); }
+  })();
+  return box;
+}

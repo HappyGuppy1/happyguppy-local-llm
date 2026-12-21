@@ -1,6 +1,7 @@
 // GPU makinesinde model kurulumu, sohbet ve görsel üretimi (Python kodları)
-import { kernel, log } from "./colab.js?v=20";
-import { settings } from "./store.js?v=20";
+import { kernel, log } from "./colab.js?v=21";
+import { settings } from "./store.js?v=21";
+import * as SP from "./space.js?v=21";
 
 export const MODELS = {
   censored: { name: "GLM-4.7-Flash", tag: "hf.co/unsloth/GLM-4.7-Flash-GGUF:UD-Q3_K_XL" },
@@ -33,7 +34,7 @@ export function hideTag(text) { return text.replace(IMG_TAG, "").replace(IMG_PAR
 const py = s => JSON.stringify(s);
 
 // Makinede bir kez tanımlanan yardımcılar
-const HV = 20;
+const HV = 21;
 const HELPERS = String.raw`
 import os, sys, json, time, shutil, subprocess, urllib.request
 class _LL:
@@ -121,30 +122,36 @@ class _LL:
                     ec, ed = d.get("eval_count"), d.get("eval_duration")
                     if ec and ed: print("\n__HALO_STATS__ %.1f tok/s" % (ec / (ed / 1e9)), flush=True)
     @staticmethod
-    def image(token, prompt, w=1024, h=1024):
+    def image(space, token, prompt, w=1024, h=1024):
+        # 1) kullanıcının kendi Hugging Face ZeroGPU Space'i (FLUX.1-schnell)  2) olmazsa bu T4'te sd-turbo
         import base64, io
-        img, err = None, ""
-        if token and not getattr(_LL, "no_hf", False):
-            os.environ["HF_TOKEN"] = token  # Colab gizli kasasını sormasın (10 sn bekletiyor)
+        err = ""
+        if space:
+            os.environ["HF_TOKEN"] = token  # Colab gizli kasasını sormasın
             try:
-                from huggingface_hub import InferenceClient
-            except ImportError:
-                subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", "huggingface_hub"]); from huggingface_hub import InferenceClient
-            try:
-                c = InferenceClient(provider="auto", api_key=token, timeout=300)
-                img = c.text_to_image(prompt, model="black-forest-labs/FLUX.1-schnell", width=w, height=h)
+                try:
+                    from gradio_client import Client
+                except ImportError:
+                    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "gradio_client"]); from gradio_client import Client
+                try:
+                    c = Client(space, token=token, verbose=False)
+                except TypeError:
+                    c = Client(space, hf_token=token, verbose=False)
+                r = json.loads(c.predict(prompt, w, h, api_name="/uret"))
+                if r.get("img"):
+                    print("IMG" + r["img"], flush=True); return
+                err = str(r.get("hata", "boş cevap"))
+                if "engellendi" in err:
+                    print("IMGERR", "BLOCKED", flush=True); return
             except Exception as e:
-                code = getattr(getattr(e, "response", None), "status_code", 0) or 0
-                err = "%s %s" % (code, str(e)[:200].replace("\n", " "))
-                print("HFERR", err, flush=True)
-                if code in (401, 402, 403, 404): _LL.no_hf = True  # bu oturumda HF'yi tekrar deneme
+                err = str(e)[:300].replace("\n", " ")
+            print("SPERR", err, flush=True)
+        try:
+            img = _LL.local_image(prompt, w, h)
+        except Exception as e:
+            print("IMGERR", "T4:", str(e)[:300].replace("\n", " "), "| HF:", err, flush=True); return
         if img is None:
-            try:
-                img = _LL.local_image(prompt, w, h)
-            except Exception as e:
-                print("IMGERR", "T4:", str(e)[:300].replace("\n", " "), "| HF:", err, flush=True); return
-            if img is None:
-                print("IMGERR", "BLOCKED", flush=True); return
+            print("IMGERR", "BLOCKED", flush=True); return
         b = io.BytesIO(); img.convert("RGB").save(b, "JPEG", quality=90)
         print("IMG" + base64.b64encode(b.getvalue()).decode(), flush=True)
     @staticmethod
@@ -242,14 +249,26 @@ export async function chat(msgs, onToken, plain = false) {
   return { text: buf.replace(/\n?__HALO_STATS__.*$/s, "").trim(), stats };
 }
 
-// Görsel: önce HF (FLUX.1-schnell), olmazsa Colab T4'te sd-turbo. İkisi de sansürlü. Blob döner.
+// Görsel: önce kullanıcının kendi HF ZeroGPU Space'i (FLUX.1-schnell), olmazsa Colab T4'te sd-turbo. İkisi de sansürlü.
 export async function makeImage(prompt) {
   const hf = settings().hft || "";
+  let space = "";
+  if (hf) {
+    try {
+      const { id } = await SP.ensureSpace();
+      const st = await SP.status(id);
+      if (st.stage === "RUNNING") space = id;
+      else {
+        log("görsel servisi hazır değil, Colab GPU kullanılıyor", st.stage, (st.error || "").slice(0, 200));
+        if (st.stage === "SLEEPING" || st.stage === "PAUSED" || (/ERROR/.test(st.stage || "") && await SP.licenseOk())) SP.wake(id);
+      }
+    } catch (e) { log("görsel servisi", e.message); }
+  }
   await ensureHelpers();
   let all = "";
-  await kernel.runSafe("_LL.image(" + py(hf) + ", " + py(prompt) + ")", { out: (t, e) => { if (!e) all += t; } });
+  await kernel.runSafe("_LL.image(" + py(space) + ", " + py(hf) + ", " + py(prompt) + ")", { out: (t, e) => { if (!e) all += t; } });
   let b64 = "", err = "";
-  for (const l of all.split("\n")) { if (l.startsWith("IMGERR")) err = l.slice(7); else if (l.startsWith("IMG")) b64 = l.slice(3); }
+  for (const l of all.split("\n")) { if (l.startsWith("SPERR")) log("görsel servisi hatası", l.slice(6, 300)); else if (l.startsWith("IMGERR")) err = l.slice(7); else if (l.startsWith("IMG")) b64 = l.slice(3); }
   if (!b64) {
     log("görsel hatası", err.slice(0, 400));
     if (/^BLOCKED/.test(err)) throw new Error("Görsel engellendi.");
