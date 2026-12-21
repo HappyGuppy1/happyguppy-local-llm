@@ -1,6 +1,6 @@
 // GPU makinesinde model kurulumu, sohbet ve görsel üretimi (Python kodları)
-import { kernel, log } from "./colab.js?v=19";
-import { settings } from "./store.js?v=19";
+import { kernel, log } from "./colab.js?v=20";
+import { settings } from "./store.js?v=20";
 
 export const MODELS = {
   censored: { name: "GLM-4.7-Flash", tag: "hf.co/unsloth/GLM-4.7-Flash-GGUF:UD-Q3_K_XL" },
@@ -33,7 +33,7 @@ export function hideTag(text) { return text.replace(IMG_TAG, "").replace(IMG_PAR
 const py = s => JSON.stringify(s);
 
 // Makinede bir kez tanımlanan yardımcılar
-const HV = 17;
+const HV = 20;
 const HELPERS = String.raw`
 import os, sys, json, time, shutil, subprocess, urllib.request
 class _LL:
@@ -81,7 +81,7 @@ class _LL:
             print("ADIM kur", flush=True)
             _LL.install()
         if not _LL.up():
-            env = dict(os.environ, OLLAMA_KEEP_ALIVE="-1", OLLAMA_CONTEXT_LENGTH="16384", OLLAMA_FLASH_ATTENTION="1")
+            env = dict(os.environ, OLLAMA_KEEP_ALIVE="-1", OLLAMA_CONTEXT_LENGTH="16384", OLLAMA_FLASH_ATTENTION="1", OLLAMA_GPU_OVERHEAD=str(3 * 1024**3))  # görsel modeli için 3 GB boş kalsın
             subprocess.Popen(["nice", "-n", "15", "ollama", "serve"], env=env, stdout=open("/content/ollama.log", "a"), stderr=subprocess.STDOUT, start_new_session=True)
             for _ in range(90):
                 if _LL.up(): break
@@ -123,19 +123,61 @@ class _LL:
     @staticmethod
     def image(token, prompt, w=1024, h=1024):
         import base64, io
-        os.environ["HF_TOKEN"] = token  # Colab gizli kasasını sormasın (10 sn bekletiyor)
-        try:
-            from huggingface_hub import InferenceClient
-        except ImportError:
-            subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", "huggingface_hub"]); from huggingface_hub import InferenceClient
-        try:
-            c = InferenceClient(provider="auto", api_key=token, timeout=300)
-            img = c.text_to_image(prompt, model="black-forest-labs/FLUX.1-schnell", width=w, height=h)
-        except Exception as e:
-            code = getattr(getattr(e, "response", None), "status_code", 0) or 0
-            print("IMGERR", code, str(e)[:300].replace("\n", " "), flush=True); return
+        img, err = None, ""
+        if token and not getattr(_LL, "no_hf", False):
+            os.environ["HF_TOKEN"] = token  # Colab gizli kasasını sormasın (10 sn bekletiyor)
+            try:
+                from huggingface_hub import InferenceClient
+            except ImportError:
+                subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", "huggingface_hub"]); from huggingface_hub import InferenceClient
+            try:
+                c = InferenceClient(provider="auto", api_key=token, timeout=300)
+                img = c.text_to_image(prompt, model="black-forest-labs/FLUX.1-schnell", width=w, height=h)
+            except Exception as e:
+                code = getattr(getattr(e, "response", None), "status_code", 0) or 0
+                err = "%s %s" % (code, str(e)[:200].replace("\n", " "))
+                print("HFERR", err, flush=True)
+                if code in (401, 402, 403, 404): _LL.no_hf = True  # bu oturumda HF'yi tekrar deneme
+        if img is None:
+            try:
+                img = _LL.local_image(prompt, w, h)
+            except Exception as e:
+                print("IMGERR", "T4:", str(e)[:300].replace("\n", " "), "| HF:", err, flush=True); return
+            if img is None:
+                print("IMGERR", "BLOCKED", flush=True); return
         b = io.BytesIO(); img.convert("RGB").save(b, "JPEG", quality=90)
         print("IMG" + base64.b64encode(b.getvalue()).decode(), flush=True)
+    @staticmethod
+    def local_image(prompt, w, h):
+        # HF kullanılamazsa: Colab T4 üzerinde sd-turbo (sansürlü: güvenlik denetleyicisi CPU'da)
+        import torch, numpy as np
+        if not hasattr(_LL, "pipe"):
+            print("ADIM gorselmodel", flush=True)
+            try:
+                import diffusers
+            except ImportError:
+                subprocess.run([sys.executable, "-m", "pip", "install", "-q", "diffusers", "accelerate"])
+            from diffusers import AutoPipelineForText2Image
+            from diffusers.pipelines.stable_diffusion.safety_checker import StableDiffusionSafetyChecker
+            from transformers import CLIPImageProcessor
+            p = AutoPipelineForText2Image.from_pretrained("stabilityai/sd-turbo", torch_dtype=torch.float16, variant="fp16", safety_checker=None, requires_safety_checker=False)
+            p.enable_model_cpu_offload()
+            p.set_progress_bar_config(disable=True)
+            _LL.sc = StableDiffusionSafetyChecker.from_pretrained("CompVis/stable-diffusion-safety-checker").eval()
+            _LL.fe = CLIPImageProcessor.from_pretrained("CompVis/stable-diffusion-safety-checker")
+            _LL.pipe = p
+        W, H = (512, 512) if w == h else ((768, 512) if w > h else (512, 768))
+        def run():
+            return _LL.pipe(prompt=prompt, num_inference_steps=4, guidance_scale=0.0, width=W, height=H).images[0]
+        try:
+            img = run()
+        except torch.cuda.OutOfMemoryError:
+            torch.cuda.empty_cache(); _LL.pipe.enable_sequential_cpu_offload(); img = run()
+        torch.cuda.empty_cache()
+        with torch.no_grad():
+            x = _LL.fe(img, return_tensors="pt").pixel_values
+            _, bad = _LL.sc(clip_input=x, images=[np.array(img)])
+        return None if bad[0] else img
 print("ok")
 `;
 
@@ -200,10 +242,9 @@ export async function chat(msgs, onToken, plain = false) {
   return { text: buf.replace(/\n?__HALO_STATS__.*$/s, "").trim(), stats };
 }
 
-// Görsel: HF token ile FLUX.1-schnell (sansürlü). Blob döner.
+// Görsel: önce HF (FLUX.1-schnell), olmazsa Colab T4'te sd-turbo. İkisi de sansürlü. Blob döner.
 export async function makeImage(prompt) {
-  const hf = settings().hft;
-  if (!hf) throw new Error("Hugging Face token girilmemiş (Ayarlar)");
+  const hf = settings().hft || "";
   await ensureHelpers();
   let all = "";
   await kernel.runSafe("_LL.image(" + py(hf) + ", " + py(prompt) + ")", { out: (t, e) => { if (!e) all += t; } });
@@ -211,10 +252,8 @@ export async function makeImage(prompt) {
   for (const l of all.split("\n")) { if (l.startsWith("IMGERR")) err = l.slice(7); else if (l.startsWith("IMG")) b64 = l.slice(3); }
   if (!b64) {
     log("görsel hatası", err.slice(0, 400));
-    if (/^402\b/.test(err)) throw new Error("Hugging Face aylık ücretsiz görsel hakkı doldu (" + err.slice(4, 120) + ")");
-    if (/^401\b/.test(err)) throw new Error("Hugging Face token geçersiz");
-    if (/^403\b/.test(err)) throw new Error("Hugging Face token'ının görsel üretme izni yok (Write token kullan)");
-    throw new Error("Görsel üretilemedi" + (err ? ": " + err.slice(0, 160) : " (cevap yok)"));
+    if (/^BLOCKED/.test(err)) throw new Error("Görsel engellendi.");
+    throw new Error("Görsel üretilemedi" + (err ? ": " + err.slice(0, 200) : " (cevap yok)"));
   }
   const bin = Uint8Array.from(atob(b64.trim()), c => c.charCodeAt(0));
   return new Blob([bin], { type: "image/jpeg" });

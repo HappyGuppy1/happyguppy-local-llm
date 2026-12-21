@@ -1,11 +1,11 @@
-import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=19";
-import * as C from "./colab.js?v=19";
-import * as L from "./llm.js?v=19";
-import * as Y from "./sync.js?v=19";
-import { GUIDES } from "./guides.js?v=19";
-import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=19";
+import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=20";
+import * as C from "./colab.js?v=20";
+import * as L from "./llm.js?v=20";
+import * as Y from "./sync.js?v=20";
+import { GUIDES } from "./guides.js?v=20";
+import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=20";
 
-const VER = 19;
+const VER = 20;
 const GUIDE = { colab: "#/rehber/colab", kopru: "#/rehber/kopru", hf: "#/rehber/hf" };
 const app = document.getElementById("app");
 let cleanup = [];
@@ -123,7 +123,7 @@ async function Settings() {
     h("div.card", {}, seg([["censored", "Sansürlü"], ["uncensored", "Sansürsüz"]], s.mode, v => { saveSettings({ mode: v }); toast("Model bir sonraki mesajda değişir"); }),
       h("div.sub", {}, "Sansürlü: normal GLM-4.7-Flash. Sansürsüz: aynı modelin ret davranışı kaldırılmış sürümü (siber güvenlik çalışmaları için). Model bir sonraki mesajda değişir.")),
     h("div.label", {}, "Görsel üretme"),
-    h("div.card", {}, h("div.sub", {}, "Sansürlü: FLUX.1-schnell (Hugging Face). Sohbette \"bir kedi resmi çiz\" gibi yazınca üretilir. Görseller kendi gizli Hugging Face deponda şifreli durur.")),
+    h("div.card", {}, h("div.sub", {}, "Sansürlü. Önce Hugging Face (FLUX.1-schnell) denenir; ücretsiz hak yoksa Colab GPU'sunda üretilir (ilk görsel ~1 dk). Sohbette \"bir kedi resmi çiz\" gibi yazınca üretilir. Görseller kendi gizli Hugging Face deponda şifreli durur.")),
     h("div.label", {}, "Oturum"),
     h("div.card", {},
       h("b", {}, "Boşta kalınca kapat"), seg([[15, "15 dk"], [30, "30 dk"], [60, "1 sa"]], s.idle, v => saveSettings({ idle: v })),
