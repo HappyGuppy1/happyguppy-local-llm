@@ -1,11 +1,11 @@
-import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=14";
-import * as C from "./colab.js?v=14";
-import * as L from "./llm.js?v=14";
-import * as D from "./drive.js?v=14";
-import { GUIDES } from "./guides.js?v=14";
-import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=14";
+import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=15";
+import * as C from "./colab.js?v=15";
+import * as L from "./llm.js?v=15";
+import * as Y from "./sync.js?v=15";
+import { GUIDES } from "./guides.js?v=15";
+import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=15";
 
-const VER = 14;
+const VER = 15;
 const GUIDE = { colab: "#/rehber/colab", kopru: "#/rehber/kopru", hf: "#/rehber/hf" };
 const app = document.getElementById("app");
 let cleanup = [];
@@ -13,7 +13,7 @@ function mount(el) { app.replaceChildren(el); scrollTo(0, 0); }
 const onGpu = f => { const off = C.onChange(f); cleanup.push(off); };
 
 // ---------------- ortak parçalar ----------------
-function setupMissing() { const s = settings(); return !s.cid ? "cid" : !s.br ? "br" : !s.hft ? "hft" : null; }
+function setupMissing() { const s = settings(); return !s.cid ? "cid" : !s.br ? "br" : !s.hft ? "hft" : Y.sy.state === "nokasa" ? "kasa" : null; }
 function gpuPill() {
   const p = C.st.phase;
   if (p === "on") return pill("Bağlı · T4", "ok");
@@ -35,6 +35,34 @@ function loginCard(after) {
   return h("div.card", {}, h("b", {}, "Google hesabınla giriş yap"), h("div.sub", {}, "GPU senin Google hesabının ücretsiz Colab hakkından açılır."), b, err, fix);
 }
 
+// Kasa şifresi: sohbetler/galeri kendi gizli Hugging Face deponda, bu şifreyle kilitli
+function kasaCard(after) {
+  const msg = h("div.sub"), p1 = h("input.in", { type: "password", placeholder: "Kasa şifresi (en az 6 karakter)", autocomplete: "new-password" });
+  const p2 = h("input.in", { type: "password", placeholder: "Kasa şifresi tekrar", autocomplete: "new-password", style: { display: "none" } });
+  let exists = null;
+  const b = h("button.btn", { onclick: async () => {
+    msg.style.color = ""; b.disabled = true; msg.textContent = "Bağlanıyor…";
+    try {
+      if (exists === null) exists = await Y.kasaExists();
+      if (!exists && p2.style.display === "none") { p2.style.display = ""; b.disabled = false; msg.textContent = "İlk kez: şifreyi bir kez daha yaz. Unutursan sohbetler açılmaz."; return; }
+      if (!exists && p1.value !== p2.value) throw new Error("İki şifre aynı değil");
+      await Y.unlock(p1.value);
+      msg.textContent = "✓ Bağlandı"; msg.style.color = "var(--ok)"; after && after();
+    } catch (e) { msg.textContent = e.message; msg.style.color = "var(--bad)"; }
+    b.disabled = false;
+  } }, "Kasayı aç");
+  return h("div.card", {}, h("b", {}, "Kasa şifresi"),
+    h("div.sub", {}, "Sohbetlerin ve görsellerin kendi gizli Hugging Face deponda bu şifreyle kilitli durur. Telefonda ve bilgisayarda aynı şifreyi yazınca hepsi görünür."),
+    p1, p2, b, msg);
+}
+function syncPill() {
+  const s = Y.sy.state;
+  if (s === "busy") return pill("Eşitleniyor…", "warn");
+  if (s === "ready") return pill("Her cihazda · eşitlendi", "ok");
+  if (s === "err") return pill("Eşitlenemedi: " + Y.sy.note, "bad");
+  return null;
+}
+
 // ---------------- Ana sayfa ----------------
 async function Home() {
   const projects = (await store.keys("projects")).length, chats = (await store.keys("chats")).length;
@@ -50,7 +78,7 @@ async function Home() {
     h("b", {}, "Kurulum"), h("div.sub", {}, "Her şey senin kendi hesaplarında çalışır. Üç kurulum sayfasını sırayla yap:"),
     step(1, "Google (Colab) anahtarı", !!settings().cid, GUIDE.colab),
     step(2, "Köprü (Cloudflare)", !!settings().br, GUIDE.kopru),
-    step(3, "Hugging Face (görsel)", !!settings().hft, GUIDE.hf),
+    step(3, "Hugging Face (görsel + sohbet deposu)", !!settings().hft && Y.sy.state !== "nokasa" && Y.sy.state !== "nohf", GUIDE.hf),
     h("button.btn.sec", { onclick: () => go("#/ayarlar") }, "Anahtarları yapıştır (Ayarlar)")) : null;
   const login = !miss && !C.signedIn() ? loginCard(() => route()) : null;
   mount(screen("Local LLM", { actions: [ib("gear", () => go("#/ayarlar"), "Ayarlar")] },
@@ -59,7 +87,7 @@ async function Home() {
     big("chip", "Colab", "T4 ücretsiz · not defteri", "#8fa8ff", "#/projeler"),
     big("chat", "LLM", "Sohbet · görsel de üretir · galeri", "#5eead4", "#/llm"),
     h("div.label", {}, "Diğer"),
-    small("img", "Galeri", "Üretilen görseller · yalnız bu cihazda", "#/galeri"),
+    small("img", "Galeri", "Üretilen görseller · her cihazda", "#/galeri"),
     small("shield", "Açık kaynaklar", "Açık GPU makineleri", "#/kaynaklar"),
     h("div.dim", { style: { textAlign: "center", marginTop: "8px" } }, "sürüm " + VER)));
   onGpu(() => { statsRow.firstChild.querySelector("b").textContent = C.st.phase === "on" ? "1" : "0"; });
@@ -83,9 +111,6 @@ async function Settings() {
     }
   }, "Kaydet");
   const link = (t, u) => h("a", { href: u }, t + " →");
-  const pass = h("input.in", { type: "password", placeholder: "Kasa şifresi (en az 6 karakter)", autocomplete: "new-password" });
-  const kmsg = h("div.sub");
-  const kasaBtn = (label, fn) => h("button.btn.sec", { onclick: async e => { e.target.disabled = true; kmsg.textContent = "…"; try { kmsg.textContent = await fn(); } catch (x) { kmsg.textContent = x.message; } e.target.disabled = false; } }, label);
   const logPre = h("pre");
   mount(screen("Ayarlar", { back: "#/" },
     h("div.label", {}, "Kurulum"),
@@ -93,26 +118,24 @@ async function Settings() {
       h("label.field", {}, h("span", {}, "Google Client ID"), cid), h("div.dim", {}, link("Colab kurulumu", GUIDE.colab)),
       h("label.field", {}, h("span", {}, "Köprü adresi"), br), h("div.dim", {}, link("Köprü kurulumu", GUIDE.kopru)),
       h("label.field", {}, h("span", {}, "Hugging Face token"), hft), h("div.dim", {}, link("Hugging Face kurulumu", GUIDE.hf)),
-      save, msg, h("div.dim", {}, "Anahtarlar bu cihazda şifreli durur. Başka cihaza taşımak için aşağıdaki kasayı kullan.")),
+      save, msg, h("div.dim", {}, "Anahtarlar bu cihazda şifreli durur. Client ID ve köprü adresi kasa açıkken diğer cihazlarına da kendiliğinden gider.")),
     h("div.label", {}, "LLM modeli"),
     h("div.card", {}, seg([["censored", "Sansürlü"], ["uncensored", "Sansürsüz"]], s.mode, v => { saveSettings({ mode: v }); toast("Model bir sonraki mesajda değişir"); }),
       h("div.sub", {}, "Sansürlü: normal GLM-4.7-Flash. Sansürsüz: aynı modelin ret davranışı kaldırılmış sürümü (siber güvenlik çalışmaları için). Model bir sonraki mesajda değişir.")),
     h("div.label", {}, "Görsel üretme"),
-    h("div.card", {}, h("div.sub", {}, "Sansürlü: FLUX.1-schnell (Hugging Face). Sohbette \"bir kedi resmi çiz\" gibi yazınca üretilir. Görseller yalnız bu cihazda kalır.")),
+    h("div.card", {}, h("div.sub", {}, "Sansürlü: FLUX.1-schnell (Hugging Face). Sohbette \"bir kedi resmi çiz\" gibi yazınca üretilir. Görseller kendi gizli Hugging Face deponda şifreli durur.")),
     h("div.label", {}, "Oturum"),
     h("div.card", {},
       h("b", {}, "Boşta kalınca kapat"), seg([[15, "15 dk"], [30, "30 dk"], [60, "1 sa"]], s.idle, v => saveSettings({ idle: v })),
       h("div.sub", {}, "Son işten sonra GPU bu süre açık kalır, sonra kendiliğinden kapanır (kotan boşa gitmesin). Bu sayfa açıkken çalışır."),
       h("b", {}, "Tek hücre en fazla"), seg([[30, "30 dk"], [60, "1 sa"], [180, "3 sa"]], s.cellMax, v => saveSettings({ cellMax: v })),
       h("div.sub", {}, "Bir hücre bu süreden uzun çalışırsa (ör. sonsuz döngü) durdurulur.")),
-    h("div.label", {}, "Anahtar kasası (Google Drive)"),
-    h("div.card", {},
-      h("div.sub", {}, "Köprü adresi ve Hugging Face token'ı kendi Drive'ının gizli klasöründe, senin şifrenle kilitli saklanır. Yeni telefonda: Client ID'yi yapıştır, giriş yap, şifreyi yaz, Geri yükle."),
-      pass,
-      h("div.btns", {},
-        kasaBtn("Drive'a yedekle", async () => { const x = settings(); await D.backup(pass.value, { br: x.br, hft: x.hft, mode: x.mode, idle: x.idle, cellMax: x.cellMax }); return "Drive'a yedeklendi ✓"; }),
-        kasaBtn("Drive'dan geri yükle", async () => { const d = await D.restore(pass.value); await saveSettings(d); br.value = d.br || ""; hft.value = d.hft || ""; return "Geri yüklendi ✓"; })),
-      kmsg),
+    h("div.label", {}, "Sohbet deposu (Hugging Face)"),
+    Y.sy.state === "nokasa" ? kasaCard(() => route()) : Y.sy.state === "nohf" ? h("div.card", {}, h("div.sub", {}, "Önce Hugging Face token'ını kaydet.")) :
+      h("div.card", {}, h("div.row", {}, h("b.grow", {}, "Sohbetler her cihazda"), syncPill()),
+        h("div.sub", {}, "Depo: " + (settings().hfRepo || "…") + " (gizli, şifreli). Telefonda ve bilgisayarda aynı kasa şifresiyle aynı sohbetler görünür."),
+        h("div.btns", {}, h("button.btn.sec", { onclick: async () => { await Y.syncNow(); toast(Y.sy.state === "err" ? Y.sy.note : "Eşitlendi ✓"); route(); } }, "Şimdi eşitle"),
+          h("button.btn.sec", { onclick: async () => { if (await confirmBox("Bu cihazda kasa kapatılsın mı?", "Sohbetler bu cihazda kalır, ama yeni değişiklikler eşitlenmez. Tekrar açmak için şifre gerekir.")) { await Y.forget(); route(); } } }, "Bu cihazda kilitle"))),
     h("details.log", { ontoggle: () => { logPre.textContent = C.logLines.join("\n") || "boş"; } }, h("summary", {}, "Teknik kayıt (sürüm " + VER + ")"), logPre)));
 }
 
@@ -246,7 +269,7 @@ async function Llm(chatId) {
   onGpu(() => { if (C.st.phase !== "on") L.forgetModel(); drawState(); });
   const drawMsgs = () => {
     if (!chat || !chat.messages.length) {
-      msgs.replaceChildren(h("div.empty", {}, h("b", {}, model().name), "Mesaj yazınca GPU ve model kapalıysa kendiliğinden açılır (ilk açılış birkaç dakika sürer).", h("br"), h("br"), "Görsel de üretir: \"bir kedi resmi çiz\" yaz.", h("br"), h("br"), "Sohbetler yalnızca bu cihazda şifreli saklanır."));
+      msgs.replaceChildren(h("div.empty", {}, h("b", {}, model().name), "Mesaj yazınca GPU ve model kapalıysa kendiliğinden açılır (ilk açılış birkaç dakika sürer).", h("br"), h("br"), "Görsel de üretir: \"bir kedi resmi çiz\" yaz."), ...(Y.sy.state === "nokasa" ? [kasaCard(() => route())] : []));
       return;
     }
     msgs.replaceChildren(...chat.messages.map(m => msgView(m)));
@@ -265,7 +288,7 @@ async function Llm(chatId) {
     }
     m._el = b; return b;
   };
-  const persist = async () => { if (!chat) return; chat.updated = Date.now(); const clean = { ...chat, messages: chat.messages.map(({ _el, pending, ...x }) => x) }; await store.put("chats", chat.id, clean); };
+  const persist = async () => { if (!chat) return; chat.updated = Date.now(); const clean = { ...chat, messages: chat.messages.map(({ _el, pending, ...x }) => x) }; await store.put("chats", chat.id, clean); Y.schedule(); };
   async function send() {
     const text = ta.value.trim(); if (!text || chatState.busy) return;
     if (!C.signedIn()) { try { await C.signIn(false); } catch (e) { toast(e.message); return; } }
@@ -295,7 +318,7 @@ async function Llm(chatId) {
         try {
           const blob = await L.makeImage(sp.prompt);
           const img = { id: uid(), prompt: sp.prompt, created: Date.now(), blob };
-          await store.put("images", img.id, img);
+          await store.put("images", img.id, img); Y.schedule();
           ai.image = img.id; ai.imgStatus = "done";
         } catch (e) { ai.imgStatus = "err"; ai.imgErr = e.message; }
         drawMsgs(); await persist();
@@ -318,8 +341,8 @@ async function Llm(chatId) {
       for (const c of groups[g]) {
         const b = h("button.ditem" + (chat && c.id === chat.id ? ".on" : ""), { onclick: () => { root.classList.remove("dopen"); go("#/llm/" + c.id); } }, c.title || "Sohbet");
         longPress(b, (x, y) => menuAt(x, y, [
-          { label: "Yeniden adlandır", on: async () => { const n = await prompt("Sohbet adı", c.title); if (n) { c.title = n; await store.put("chats", c.id, c); if (chat?.id === c.id) chat.title = n; drawDrawer(); } } },
-          { label: "Sil", danger: true, on: async () => { if (await confirmBox("Sohbet silinsin mi?", "Bu sohbet bu cihazdan kalıcı olarak silinir.")) { await store.del("chats", c.id); if (chat?.id === c.id) { saveSettings({ lastChat: "" }); go("#/llm/yeni"); } else drawDrawer(); } } },
+          { label: "Yeniden adlandır", on: async () => { const n = await prompt("Sohbet adı", c.title); if (n) { c.title = n; c.updated = Date.now(); await store.put("chats", c.id, c); Y.schedule(); if (chat?.id === c.id) chat.title = n; drawDrawer(); } } },
+          { label: "Sil", danger: true, on: async () => { if (await confirmBox("Sohbet silinsin mi?", "Bu sohbet her cihazdan kalıcı olarak silinir.")) { await store.del("chats", c.id); Y.markDeleted("chats", c.id); if (chat?.id === c.id) { saveSettings({ lastChat: "" }); go("#/llm/yeni"); } else drawDrawer(); } } },
         ]));
         items.push(b);
       }
@@ -330,7 +353,7 @@ async function Llm(chatId) {
       h("button.drow", { onclick: () => go("#/galeri") }, icon("img"), "Galeri"),
       h("button.drow", { onclick: () => go("#/") }, icon("home"), "Ana sayfa"),
       h("div.dlist", {}, items.length ? items : h("div.dgrp", {}, "Henüz sohbet yok.")),
-      h("div.dfoot", {}, "Sohbetler yalnızca bu cihazda, şifreli. Uzun basınca: yeniden adlandır / sil."));
+      h("div.dfoot", {}, "Sohbetler kendi gizli Hugging Face deponda, şifreli. Uzun basınca: yeniden adlandır / sil."));
   };
   // kaydırarak aç
   let sx = null;
@@ -351,7 +374,7 @@ async function Gallery() {
   const grid = h("div.grid", {}, ...imgs.map(x => h("img", { src: URL.createObjectURL(x.blob), alt: x.prompt, onclick: () => go("#/gorsel/" + x.id) })));
   mount(screen("Galeri", {
     back: true, actions: imgs.length ? [ib("trash", async () => {
-      if (await confirmBox("Tüm görseller silinsin mi?", imgs.length + " görsel bu cihazdan kalıcı olarak silinir. Geri alınamaz.", "Tümünü sil")) { await store.clear("images"); route(); }
+      if (await confirmBox("Tüm görseller silinsin mi?", imgs.length + " görsel her cihazdan kalıcı olarak silinir. Geri alınamaz.", "Tümünü sil")) { for (const x of imgs) await Y.markDeleted("images", x.id); await store.clear("images"); route(); }
     }, "Tümünü sil")] : []
   }, imgs.length ? grid : h("div.empty", {}, "Henüz görsel yok. LLM sohbetinde \"… resmi çiz\" yaz.")));
 }
@@ -366,7 +389,7 @@ async function ImageView(id) {
     h("div.btns", {},
       h("button.btn.sec", { onclick: async () => { try { await navigator.share({ files: [file()] }); } catch (e) { if (e.name !== "AbortError") toast("Paylaşılamadı"); } } }, "Paylaş"),
       h("button.btn.sec", { onclick: () => { const a = h("a", { href: url, download: file().name }); document.body.append(a); a.click(); a.remove(); } }, "Telefona indir")),
-    h("button.btn.danger", { onclick: async () => { if (await confirmBox("Görsel silinsin mi?", "Bu cihazdan kalıcı olarak silinir. Geri alınamaz.")) { await store.del("images", id); history.back(); } } }, "Sil")));
+    h("button.btn.danger", { onclick: async () => { if (await confirmBox("Görsel silinsin mi?", "Her cihazdan kalıcı olarak silinir. Geri alınamaz.")) { await store.del("images", id); Y.markDeleted("images", id); history.back(); } } }, "Sil")));
 }
 
 // ---------------- yönlendirme ----------------
@@ -410,6 +433,7 @@ async function Guide(name) {
       if (C.signedIn()) b.disabled = true;
       parts.push(h("div.card", {}, b, err));
     }
+    if (s.kasa) parts.push(Y.sy.state === "ready" || Y.sy.state === "busy" ? h("div.card", {}, h("b", { style: { color: "var(--ok)" } }, "✓ Kasa açık"), h("div.sub", {}, "Sohbetlerin her cihazda.")) : kasaCard(() => setTimeout(() => next.click(), 700)));
     if (s.x) parts.push(h("p.gn", {}, h("b", {}, s.x)));
     parts.push(h("p.gn", {}, "Çizim temsilidir, gerçek ekran biraz farklı görünebilir."));
     main.replaceChildren(...parts);
@@ -463,6 +487,15 @@ async function route() {
   if (/^https:\/\/[a-z0-9.-]+\.workers\.dev$/i.test(k)) { await saveSettings({ br: k }); history.replaceState(null, "", location.pathname + location.hash); setTimeout(() => toast("Köprü bağlandı ✓"), 300); }
   C.log("sürüm", VER);
   const had = await C.restoreToken(); // yenilemede tekrar giriş istemesin
+  await Y.refreshState();
+  // başka cihazdan yeni sohbet/görsel gelince ekranı tazele (yazı yazarken dokunma)
+  let rev = 0;
+  Y.onSync(s => {
+    if ((s.rev || 0) === rev) return; rev = s.rev || 0;
+    const r = location.hash.replace(/^#\/?/, "").split("/")[0];
+    if (["", "galeri", "llm", "ayarlar"].includes(r) && !chatState.busy && document.activeElement?.tagName !== "TEXTAREA" && document.activeElement?.tagName !== "INPUT") route();
+  });
+  Y.start();
   window.addEventListener("hashchange", route);
   await route();
   if (had) C.refresh().then(() => { if (!location.hash || location.hash === "#/") route(); }).catch(() => {});

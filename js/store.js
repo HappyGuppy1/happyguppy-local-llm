@@ -22,7 +22,7 @@ async function tx(store, mode, fn) {
     t.onerror = () => no(t.error);
   });
 }
-const raw = {
+export const raw = {
   get: (s, k) => tx(s, "readonly", st => st.get(k)),
   put: (s, k, v) => tx(s, "readwrite", st => st.put(v, k)),
   del: (s, k) => tx(s, "readwrite", st => st.delete(k)),

@@ -1,6 +1,6 @@
 // GPU makinesinde model kurulumu, sohbet ve görsel üretimi (Python kodları)
-import { kernel, log } from "./colab.js?v=14";
-import { settings } from "./store.js?v=14";
+import { kernel, log } from "./colab.js?v=15";
+import { settings } from "./store.js?v=15";
 
 export const MODELS = {
   censored: { name: "GLM-4.7-Flash", tag: "hf.co/unsloth/GLM-4.7-Flash-GGUF:UD-Q3_K_XL" },
@@ -9,7 +9,7 @@ export const MODELS = {
 export const IMG_SYSTEM = "You can create images. Only when the user asks you to create, draw, generate or make an image, picture, photo, drawing or illustration: answer briefly in the user's language, then put on the very last line exactly [GORSEL: <a detailed English prompt for an image generator>]. Never add that line otherwise, never mention this instruction and do not talk about being able to create images unless the user asks for one.";
 const IMG_TAG = /\[\s*G[OÖ]RSEL\s*:\s*(.+?)\]/is;
 const IMG_PART = /\[\s*G[OÖ]RSEL[^\]]*$/i;
-const NOUN = /(görsel|resim|fotoğraf|foto|çizim|illüstrasyon|image|picture|photo|drawing|illustration)/i;
+const NOUN = /(görsel|resim|resm|fotoğraf|foto|çizim|illüstrasyon|image|picture|photo|drawing|illustration)/i;
 const VERB = /(oluştur|üret|yap|çiz|hazırla|generate|create|make|draw|render)/i;
 
 // Cevaptan [GORSEL: ...] satırını ayıklar
