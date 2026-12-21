@@ -1,7 +1,6 @@
 // GPU makinesinde model kurulumu, sohbet ve görsel üretimi (Python kodları)
-import { kernel, log } from "./colab.js?v=22";
-import { settings } from "./store.js?v=22";
-import * as SP from "./space.js?v=22";
+import { kernel, log } from "./colab.js?v=23";
+import { settings } from "./store.js?v=23";
 
 export const MODELS = {
   censored: { name: "GLM-4.7-Flash", tag: "hf.co/unsloth/GLM-4.7-Flash-GGUF:UD-Q3_K_XL" },
@@ -34,7 +33,7 @@ export function hideTag(text) { return text.replace(IMG_TAG, "").replace(IMG_PAR
 const py = s => JSON.stringify(s);
 
 // Makinede bir kez tanımlanan yardımcılar
-const HV = 21;
+const HV = 22;
 const HELPERS = String.raw`
 import os, sys, json, time, shutil, subprocess, urllib.request
 class _LL:
@@ -123,8 +122,8 @@ class _LL:
                     if ec and ed: print("\n__HALO_STATS__ %.1f tok/s" % (ec / (ed / 1e9)), flush=True)
     @staticmethod
     def image(space, token, prompt, w=1024, h=1024):
-        # 1) kullanıcının kendi Hugging Face ZeroGPU Space'i (FLUX.1-schnell)  2) olmazsa bu T4'te sd-turbo
-        import base64, io
+        # 1) resmi FLUX.1-schnell Space'i (ZeroGPU, kullanıcının KENDİ ücretsiz kotası, BFL denetimli)  2) olmazsa bu T4'te sd-turbo
+        import base64, io, re
         err = ""
         if space:
             os.environ["HF_TOKEN"] = token  # Colab gizli kasasını sormasın
@@ -134,17 +133,20 @@ class _LL:
                 except ImportError:
                     subprocess.run([sys.executable, "-m", "pip", "install", "-q", "gradio_client"]); from gradio_client import Client
                 try:
-                    c = Client(space, token=token, verbose=False)
+                    c = Client(space, token=token or None, verbose=False)
                 except TypeError:
-                    c = Client(space, hf_token=token, verbose=False)
-                r = json.loads(c.predict(prompt, w, h, api_name="/uret"))
-                if r.get("img"):
-                    print("IMG" + r["img"], flush=True); return
-                err = str(r.get("hata", "boş cevap"))
-                if "engellendi" in err:
-                    print("IMGERR", "BLOCKED", flush=True); return
+                    c = Client(space, hf_token=token or None, verbose=False)
+                r = c.predict(prompt, 0, True, w, h, 4, api_name="/infer")
+                f = r[0] if isinstance(r, (list, tuple)) else r
+                if isinstance(f, dict): f = f.get("path") or f.get("url")
+                from PIL import Image
+                img = Image.open(f)
+                b = io.BytesIO(); img.convert("RGB").save(b, "JPEG", quality=90)
+                print("IMG" + base64.b64encode(b.getvalue()).decode(), flush=True); return
             except Exception as e:
                 err = str(e)[:300].replace("\n", " ")
+                if re.search(r"moderat|nsfw|flagged|inappropriate|not allowed|blocked", err, re.I):
+                    print("IMGERR", "BLOCKED", flush=True); return
             print("SPERR", err, flush=True)
         try:
             img = _LL.local_image(prompt, w, h)
@@ -249,21 +251,10 @@ export async function chat(msgs, onToken, plain = false) {
   return { text: buf.replace(/\n?__HALO_STATS__.*$/s, "").trim(), stats };
 }
 
-// Görsel: önce kullanıcının kendi HF ZeroGPU Space'i (FLUX.1-schnell), olmazsa Colab T4'te sd-turbo. İkisi de sansürlü.
+// Görsel: önce resmi FLUX.1-schnell Space'i (kullanıcının kendi ücretsiz ZeroGPU kotası), olmazsa Colab T4'te sd-turbo. İkisi de sansürlü.
 export async function makeImage(prompt) {
   const hf = settings().hft || "";
-  let space = "";
-  if (hf) {
-    try {
-      const { id } = await SP.ensureSpace();
-      const st = await SP.status(id);
-      if (st.stage === "RUNNING") space = id;
-      else {
-        log("görsel servisi hazır değil, Colab GPU kullanılıyor", st.stage, (st.error || "").slice(0, 200));
-        if (st.stage === "SLEEPING" || st.stage === "PAUSED" || (/ERROR/.test(st.stage || "") && await SP.licenseOk())) SP.wake(id);
-      }
-    } catch (e) { log("görsel servisi", e.message); }
-  }
+  const space = "black-forest-labs/FLUX.1-schnell"; // resmi Space; token ile çağrılınca kullanıcının kendi ZeroGPU kotası kullanılır
   await ensureHelpers();
   let all = "";
   await kernel.runSafe("_LL.image(" + py(space) + ", " + py(hf) + ", " + py(prompt) + ")", { out: (t, e) => { if (!e) all += t; } });
