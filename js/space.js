@@ -1,7 +1,7 @@
 // Görsel servisi: izleyicinin KENDİ Hugging Face hesabında ücretsiz ZeroGPU Space'i (FLUX.1-schnell).
 // Site Space'i kendisi kurar; kota izleyicinin kendi ücretsiz ZeroGPU kotasıdır.
-import { settings, saveSettings } from "./store.js?v=21";
-import { log } from "./colab.js?v=21";
+import { settings, saveSettings } from "./store.js?v=22";
+import { log } from "./colab.js?v=22";
 
 const HF = "https://huggingface.co", NAME = "local-llm-gorsel", CODE_V = 1;
 export const LICENSE_URL = "https://huggingface.co/black-forest-labs/FLUX.1-schnell";
@@ -64,6 +64,8 @@ export async function status(id) {
   const r = await hf("/api/spaces/" + id + "/runtime", { cache: "no-store" });
   if (!r.ok) return { stage: "YOK" };
   const d = await r.json();
+  // hesap yeniyken ZeroGPU verilmemiş olabilir: her bakışta tekrar iste
+  if (d.hardware?.requested !== "zero-a10g" && d.hardware?.current !== "zero-a10g") await hf("/api/spaces/" + id + "/hardware", json({ flavor: "zero-a10g" })).catch(() => {});
   return { stage: d.stage, error: d.errorMessage || "", hardware: d.hardware?.current };
 }
 export async function wake(id) { await hf("/api/spaces/" + id + "/restart", { method: "POST" }).catch(() => {}); }
