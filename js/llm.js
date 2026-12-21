@@ -1,6 +1,6 @@
 // GPU makinesinde model kurulumu, sohbet ve görsel üretimi (Python kodları)
-import { kernel, log } from "./colab.js?v=23";
-import { settings } from "./store.js?v=23";
+import { kernel, log } from "./colab.js?v=24";
+import { settings } from "./store.js?v=24";
 
 export const MODELS = {
   censored: { name: "GLM-4.7-Flash", tag: "hf.co/unsloth/GLM-4.7-Flash-GGUF:UD-Q3_K_XL" },

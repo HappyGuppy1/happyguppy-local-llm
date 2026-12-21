@@ -1,11 +1,11 @@
-import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=23";
-import * as C from "./colab.js?v=23";
-import * as L from "./llm.js?v=23";
-import * as Y from "./sync.js?v=23";
-import { GUIDES } from "./guides.js?v=23";
-import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=23";
+import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=24";
+import * as C from "./colab.js?v=24";
+import * as L from "./llm.js?v=24";
+import * as Y from "./sync.js?v=24";
+import { GUIDES } from "./guides.js?v=24";
+import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=24";
 
-const VER = 23;
+const VER = 24;
 const GUIDE = { colab: "#/rehber/colab", kopru: "#/rehber/kopru", hf: "#/rehber/hf" };
 const app = document.getElementById("app");
 let cleanup = [];
@@ -244,9 +244,9 @@ function groupOf(ms) {
   const d0 = new Date(); d0.setHours(0, 0, 0, 0); const t = d0.getTime();
   return ms >= t ? "Bugün" : ms >= t - 864e5 ? "Dün" : ms >= t - 7 * 864e5 ? "Son 7 gün" : "Daha eski";
 }
-async function Llm(chatId) {
+async function Llm(chatId, fresh) {
   const all = (await store.all("chats")).sort((a, b) => b.updated - a.updated);
-  if (!chatId) { const last = settings().lastChat; chatId = all.find(c => c.id === last)?.id || all[0]?.id || null; }
+  if (!chatId && !fresh) { const last = settings().lastChat; chatId = all.find(c => c.id === last)?.id || all[0]?.id || null; }
   let chat = chatId ? all.find(c => c.id === chatId) : null;
   if (chat) saveSettings({ lastChat: chat.id });
   const root = h("div.chat");
