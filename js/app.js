@@ -1,11 +1,11 @@
-import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=17";
-import * as C from "./colab.js?v=17";
-import * as L from "./llm.js?v=17";
-import * as Y from "./sync.js?v=17";
-import { GUIDES } from "./guides.js?v=17";
-import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=17";
+import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=18";
+import * as C from "./colab.js?v=18";
+import * as L from "./llm.js?v=18";
+import * as Y from "./sync.js?v=18";
+import { GUIDES } from "./guides.js?v=18";
+import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=18";
 
-const VER = 17;
+const VER = 18;
 const GUIDE = { colab: "#/rehber/colab", kopru: "#/rehber/kopru", hf: "#/rehber/hf" };
 const app = document.getElementById("app");
 let cleanup = [];
@@ -316,6 +316,7 @@ async function Llm(chatId) {
       const sp = L.splitImage(r.text, text);
       ai.text = sp.text || (sp.prompt ? "" : "(boş cevap)"); ai.stats = r.stats; chatState.stats = r.stats;
       if (sp.prompt) { ai.imgPrompt = sp.prompt; ai.imgStatus = "gen"; }
+      if (sp.prompt && sp.fromUser) { drawMsgs(); sp.prompt = await L.englishPrompt(sp.prompt); ai.imgPrompt = sp.prompt; }
       drawMsgs(); drawState(); await persist();
       if (sp.prompt) {
         try {

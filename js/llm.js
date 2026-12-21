@@ -1,6 +1,6 @@
 // GPU makinesinde model kurulumu, sohbet ve görsel üretimi (Python kodları)
-import { kernel, log } from "./colab.js?v=17";
-import { settings } from "./store.js?v=17";
+import { kernel, log } from "./colab.js?v=18";
+import { settings } from "./store.js?v=18";
 
 export const MODELS = {
   censored: { name: "GLM-4.7-Flash", tag: "hf.co/unsloth/GLM-4.7-Flash-GGUF:UD-Q3_K_XL" },
@@ -21,17 +21,20 @@ export function splitImage(text, userText) {
   // kullanıcı görsel istemediyse modelin kendi kafasına göre eklediği etiketi yok say
   if (prompt && userText && !NOUN.test(userText)) prompt = null;
   // model etiketi unuttuysa ve kullanıcı açıkça görsel istediyse onun cümlesi kullanılır
-  if (!prompt && userText && NOUN.test(userText) && VERB.test(userText) && userText.length < 400) prompt = userText;
-  return { text, prompt };
+  let fromUser = false;
+  if (!prompt && userText && NOUN.test(userText) && VERB.test(userText) && userText.length < 400) { prompt = userText; fromUser = true; }
+  return { text, prompt, fromUser };
 }
 export function hideTag(text) { return text.replace(IMG_TAG, "").replace(IMG_PART, "").trimEnd(); }
 
 const py = s => JSON.stringify(s);
 
 // Makinede bir kez tanımlanan yardımcılar
+const HV = 17;
 const HELPERS = String.raw`
 import os, sys, json, time, shutil, subprocess, urllib.request
 class _LL:
+    V = ${HV}
     URL = "http://127.0.0.1:11434"
     @staticmethod
     def up():
@@ -103,7 +106,7 @@ class _LL:
     @staticmethod
     def chat(tag, msgs):
         t0 = time.time(); n = 0; first = None
-        with _LL.post("/api/chat", {"model": tag, "messages": msgs, "stream": True, "think": False, "keep_alive": -1, "options": {"temperature": 0.7}}) as r:
+        with _LL.post("/api/chat", {"model": tag, "messages": msgs, "stream": True, "think": False, "keep_alive": -1, "options": {"temperature": 0.7, "top_p": 0.95, "repeat_penalty": 1.1}}) as r:
             for line in r:
                 d = json.loads(line)
                 if d.get("error"): raise RuntimeError(d["error"])
@@ -135,8 +138,9 @@ print("ok")
 
 export async function ensureHelpers() {
   let out = "";
-  await kernel.run("try:\n  _LL\n  print('var')\nexcept NameError:\n  print('yok')", { out: t => out += t });
-  if (out.includes("yok")) await kernel.run(HELPERS, { out: t => out += t });
+  // makinede eski sürüm yardımcılar kalmışsa yenisiyle değiştir
+  await kernel.run("try:\n  print('var' if _LL.V == " + HV + " else 'eski')\nexcept Exception:\n  print('yok')", { out: t => out += t });
+  if (!out.includes("var")) await kernel.run(HELPERS, { out: t => out += t });
 }
 
 // Model kurulumu. onStep("kur"|"indir"|"yukle"|"hazir", yüzde)
@@ -167,10 +171,18 @@ export function modelReady() {
 }
 export function forgetModel() { readyTag = null; }
 
+// Kullanıcının cümlesini görsel modeli için İngilizce tarife çevirir
+export async function englishPrompt(userText) {
+  try {
+    const r = await chat([{ role: "user", content: "Turn this request into one detailed English prompt for an image generator. Reply with only the prompt, nothing else.\n\nRequest: " + userText }], () => {}, true);
+    const t = r.text.replace(IMG_TAG, "").replace(/^["'\s]+|["'\s]+$/g, "").trim();
+    return t && t.length < 1500 ? t : userText;
+  } catch (e) { return userText; }
+}
 // Sohbet: msgs = [{role, content}], onToken(metinParçası)
-export async function chat(msgs, onToken) {
+export async function chat(msgs, onToken, plain = false) {
   const tag = readyTag;
-  const all = [{ role: "system", content: IMG_SYSTEM }, ...msgs];
+  const all = plain ? msgs : [{ role: "system", content: IMG_SYSTEM }, ...msgs];
   let stats = null, buf = "";
   const r = await kernel.runSafe("_LL.chat(" + py(tag) + ", json.loads(" + py(JSON.stringify(all)) + "))", {
     out: (t, isErr) => {
@@ -195,8 +207,10 @@ export async function makeImage(prompt) {
   let b64 = "", err = "";
   for (const l of all.split("\n")) { if (l.startsWith("IMGERR")) err = l.slice(7); else if (l.startsWith("IMG")) b64 = l.slice(3); }
   if (!b64) {
-    if (/402|quota|credit|exceeded/i.test(err)) throw new Error("Hugging Face aylık ücretsiz görsel hakkı doldu");
-    if (/401|403/.test(err)) throw new Error("Hugging Face token geçersiz");
+    log("görsel hatası", err.slice(0, 400));
+    if (/^402\b/.test(err)) throw new Error("Hugging Face aylık ücretsiz görsel hakkı doldu");
+    if (/^401\b/.test(err)) throw new Error("Hugging Face token geçersiz");
+    if (/^403\b/.test(err)) throw new Error("Hugging Face token'ının görsel üretme izni yok (Write token kullan)");
     throw new Error("Görsel üretilemedi" + (err ? ": " + err.slice(0, 120) : ""));
   }
   const bin = Uint8Array.from(atob(b64.trim()), c => c.charCodeAt(0));
