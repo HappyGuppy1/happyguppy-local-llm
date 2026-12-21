@@ -169,3 +169,4 @@ details.log pre{font-size:11px;color:var(--dim);white-space:pre-wrap;word-break:
 .guide .tag{position:absolute;right:-6px;top:-12px;background:#ff4a1c;color:#fff;font-size:12px;font-weight:700;border-radius:10px;padding:1px 7px}
 .gnav{position:fixed;left:0;right:0;bottom:0;z-index:6;background:var(--bg);border-top:1px solid var(--line);padding:12px 16px calc(12px + env(safe-area-inset-bottom));display:flex;gap:10px}
 .gnav .btn{flex:1}
+.sbar{padding:0 16px}.sbar:empty{display:none}.sbar .btn{width:100%;min-height:44px;font-size:14px;text-align:center;padding:8px 14px}

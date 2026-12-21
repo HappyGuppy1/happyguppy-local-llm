@@ -1,11 +1,11 @@
-import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=15";
-import * as C from "./colab.js?v=15";
-import * as L from "./llm.js?v=15";
-import * as Y from "./sync.js?v=15";
-import { GUIDES } from "./guides.js?v=15";
-import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=15";
+import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=16";
+import * as C from "./colab.js?v=16";
+import * as L from "./llm.js?v=16";
+import * as Y from "./sync.js?v=16";
+import { GUIDES } from "./guides.js?v=16";
+import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=16";
 
-const VER = 15;
+const VER = 16;
 const GUIDE = { colab: "#/rehber/colab", kopru: "#/rehber/kopru", hf: "#/rehber/hf" };
 const app = document.getElementById("app");
 let cleanup = [];
@@ -269,7 +269,7 @@ async function Llm(chatId) {
   onGpu(() => { if (C.st.phase !== "on") L.forgetModel(); drawState(); });
   const drawMsgs = () => {
     if (!chat || !chat.messages.length) {
-      msgs.replaceChildren(h("div.empty", {}, h("b", {}, model().name), "Mesaj yazınca GPU ve model kapalıysa kendiliğinden açılır (ilk açılış birkaç dakika sürer).", h("br"), h("br"), "Görsel de üretir: \"bir kedi resmi çiz\" yaz."), ...(Y.sy.state === "nokasa" ? [kasaCard(() => route())] : []));
+      msgs.replaceChildren(h("div.empty", {}, h("b", {}, model().name), "Mesaj yazınca GPU ve model kapalıysa kendiliğinden açılır (ilk açılış birkaç dakika sürer).", h("br"), h("br"), "Görsel de üretir: \"bir kedi resmi çiz\" yaz."));
       return;
     }
     msgs.replaceChildren(...chat.messages.map(m => msgView(m)));
@@ -361,7 +361,17 @@ async function Llm(chatId) {
   root.addEventListener("touchmove", e => { if (sx != null && e.touches[0].clientX - sx > 60) { sx = null; drawDrawer(); root.classList.add("dopen"); } }, { passive: true });
   const top = h("div.top", {}, ib("menu", () => { drawDrawer(); root.classList.add("dopen"); }, "Sohbetler"),
     h("h1", {}, chat?.title || "LLM"), ib("plus", () => go("#/llm/yeni"), "Yeni sohbet"));
-  root.append(top, mstate, msgs, h("div.compose", {}, h("div.in2", {}, ta, sendBtn)), scrim, drawer);
+  // eşitleme kurulmadıysa sohbetin üstünde açıkça söyle
+  const sbar = h("div.sbar");
+  const drawSync = () => {
+    const st = Y.sy.state;
+    if (st === "nohf") sbar.replaceChildren(h("a.btn.sec", { href: GUIDE.hf, style: { display: "grid", placeItems: "center", textDecoration: "none" } }, "Sohbetler her cihazda görünsün: Hugging Face kurulumu →"));
+    else if (st === "nokasa") sbar.replaceChildren(h("button.btn.sec", { onclick: () => { localStorage.setItem("ll-adim-hf", String(GUIDES.hf.steps.findIndex(x => x.kasa))); go("#/rehber/hf"); } }, "Sohbetler her cihazda görünsün: kasa şifresi belirle →"));
+    else if (st === "err") sbar.replaceChildren(h("div.err", {}, "Eşitlenemedi: " + Y.sy.note));
+    else sbar.replaceChildren();
+  };
+  cleanup.push(Y.onSync(drawSync)); drawSync();
+  root.append(top, mstate, sbar, msgs, h("div.compose", {}, h("div.in2", {}, ta, sendBtn)), scrim, drawer);
   root.style.height = "100dvh";
   drawState(); drawMsgs();
   mount(root);
