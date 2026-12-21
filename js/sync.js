@@ -1,7 +1,7 @@
 // Sohbet/galeri eşitleme: kullanıcının KENDİ gizli Hugging Face deposu.
 // Her şey kasa şifresiyle (PBKDF2 → AES-GCM) şifrelenip öyle yüklenir; Hugging Face içeriği okuyamaz.
-import { store, raw, settings, saveSettings } from "./store.js?v=18";
-import { log } from "./colab.js?v=18";
+import { store, raw, settings, saveSettings } from "./store.js?v=19";
+import { log } from "./colab.js?v=19";
 
 const HF = "https://huggingface.co", REPO_NAME = "local-llm-veri";
 const listeners = new Set();

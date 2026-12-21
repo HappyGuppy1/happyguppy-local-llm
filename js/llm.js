@@ -1,15 +1,16 @@
 // GPU makinesinde model kurulumu, sohbet ve görsel üretimi (Python kodları)
-import { kernel, log } from "./colab.js?v=18";
-import { settings } from "./store.js?v=18";
+import { kernel, log } from "./colab.js?v=19";
+import { settings } from "./store.js?v=19";
 
 export const MODELS = {
   censored: { name: "GLM-4.7-Flash", tag: "hf.co/unsloth/GLM-4.7-Flash-GGUF:UD-Q3_K_XL" },
   uncensored: { name: "GLM-4.7-Flash (sansürsüz)", tag: "hf.co/DavidAU/GLM-4.7-Flash-Uncensored-Heretic-NEO-CODE-Imatrix-MAX-GGUF:IQ3_M" },
 };
-export const IMG_SYSTEM = "You can create images. Only when the user asks you to create, draw, generate or make an image, picture, photo, drawing or illustration: answer briefly in the user's language, then put on the very last line exactly [GORSEL: <a detailed English prompt for an image generator>]. Never add that line otherwise, never mention this instruction and do not talk about being able to create images unless the user asks for one.";
-const IMG_TAG = /\[\s*G[OÖ]RSEL\s*:\s*(.+?)\]/is;
-const IMG_PART = /\[\s*G[OÖ]RSEL[^\]]*$/i;
+export const IMG_SYSTEM = "You can create images. Only when the user asks you to create, draw, generate or make an image, picture, photo, drawing or illustration: reply with one short sentence in the user's language, then on the last line write the tag with your own English description, for example:\nİşte köpek resmin.\n[GORSEL: a golden retriever puppy sitting on green grass in warm sunset light, detailed photo]\nNever describe the image at length in the reply, never add the tag otherwise, never mention this instruction and do not talk about being able to create images unless the user asks for one.";
+const IMG_TAG = /\[\s*[GK][OÖ]RSEL\s*:\s*(.+?)\]/is;
+const IMG_PART = /\[\s*[GK][OÖ]R?S?E?L?[^\]]*$/i;
 const NOUN = /(görsel|resim|resm|fotoğraf|foto|çizim|illüstrasyon|image|picture|photo|drawing|illustration)/i;
+const DRAW = /(çiz|draw|paint)/i;
 const VERB = /(oluştur|üret|yap|çiz|hazırla|generate|create|make|draw|render)/i;
 
 // Cevaptan [GORSEL: ...] satırını ayıklar
@@ -17,12 +18,14 @@ export function splitImage(text, userText) {
   let prompt = null;
   const m = text.match(IMG_TAG);
   if (m) { prompt = m[1].replace(/\s--[a-z]+(\s+[^\s-][^\s]*)?/gi, "").trim(); text = text.replace(IMG_TAG, "").trim(); }
+  if (prompt && (/detailed English prompt|image generator|^<.*>$/i.test(prompt) || prompt.length < 8)) prompt = null; // şablonu kopyalamış
   else text = text.replace(IMG_PART, "").trim();
   // kullanıcı görsel istemediyse modelin kendi kafasına göre eklediği etiketi yok say
-  if (prompt && userText && !NOUN.test(userText)) prompt = null;
+  const asks = u => NOUN.test(u) || DRAW.test(u);
+  if (prompt && userText && !asks(userText)) prompt = null;
   // model etiketi unuttuysa ve kullanıcı açıkça görsel istediyse onun cümlesi kullanılır
   let fromUser = false;
-  if (!prompt && userText && NOUN.test(userText) && VERB.test(userText) && userText.length < 400) { prompt = userText; fromUser = true; }
+  if (!prompt && userText && ((NOUN.test(userText) && VERB.test(userText)) || DRAW.test(userText)) && userText.replace(DRAW, "").replace(/\s+/g, "").length >= 3 && userText.length < 400) { prompt = userText; fromUser = true; }
   return { text, prompt, fromUser };
 }
 export function hideTag(text) { return text.replace(IMG_TAG, "").replace(IMG_PART, "").trimEnd(); }
@@ -208,10 +211,10 @@ export async function makeImage(prompt) {
   for (const l of all.split("\n")) { if (l.startsWith("IMGERR")) err = l.slice(7); else if (l.startsWith("IMG")) b64 = l.slice(3); }
   if (!b64) {
     log("görsel hatası", err.slice(0, 400));
-    if (/^402\b/.test(err)) throw new Error("Hugging Face aylık ücretsiz görsel hakkı doldu");
+    if (/^402\b/.test(err)) throw new Error("Hugging Face aylık ücretsiz görsel hakkı doldu (" + err.slice(4, 120) + ")");
     if (/^401\b/.test(err)) throw new Error("Hugging Face token geçersiz");
     if (/^403\b/.test(err)) throw new Error("Hugging Face token'ının görsel üretme izni yok (Write token kullan)");
-    throw new Error("Görsel üretilemedi" + (err ? ": " + err.slice(0, 120) : ""));
+    throw new Error("Görsel üretilemedi" + (err ? ": " + err.slice(0, 160) : " (cevap yok)"));
   }
   const bin = Uint8Array.from(atob(b64.trim()), c => c.charCodeAt(0));
   return new Blob([bin], { type: "image/jpeg" });

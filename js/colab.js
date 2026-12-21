@@ -1,5 +1,5 @@
 // Google girişi + resmi Colab API + köprü üzerinden Jupyter çekirdeği
-import { settings, store } from "./store.js?v=18";
+import { settings, store } from "./store.js?v=19";
 
 const API = "https://colaboratory.googleapis.com/v1beta";
 const SCOPES = "https://www.googleapis.com/auth/colaboratory";
