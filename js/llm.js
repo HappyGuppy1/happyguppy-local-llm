@@ -1,6 +1,6 @@
 // GPU makinesinde model kurulumu, sohbet ve görsel üretimi (Python kodları)
-import { kernel, log } from "./colab.js?v=16";
-import { settings } from "./store.js?v=16";
+import { kernel, log } from "./colab.js?v=17";
+import { settings } from "./store.js?v=17";
 
 export const MODELS = {
   censored: { name: "GLM-4.7-Flash", tag: "hf.co/unsloth/GLM-4.7-Flash-GGUF:UD-Q3_K_XL" },
@@ -95,7 +95,9 @@ class _LL:
             if m["name"].lower() != tag.lower():
                 _LL.post("/api/generate", {"model": m["name"], "keep_alive": 0}, 60).read()
         print("ADIM yukle", flush=True)
-        _LL.post("/api/generate", {"model": tag, "prompt": "hi", "options": {"num_predict": 1}, "keep_alive": -1}, 900).read()
+        # ısınma: gerçek bir sohbet isteği (ilk cevaptaki uzun bekleme burada geçsin)
+        for _ in range(2):
+            _LL.post("/api/chat", {"model": tag, "messages": [{"role": "user", "content": "Merhaba, nasılsın?"}], "stream": False, "think": False, "keep_alive": -1, "options": {"num_predict": 24}}, 900).read()
         _LL.tag = tag
         print("HAZIR", flush=True)
     @staticmethod

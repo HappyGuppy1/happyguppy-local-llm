@@ -1,11 +1,11 @@
-import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=16";
-import * as C from "./colab.js?v=16";
-import * as L from "./llm.js?v=16";
-import * as Y from "./sync.js?v=16";
-import { GUIDES } from "./guides.js?v=16";
-import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=16";
+import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=17";
+import * as C from "./colab.js?v=17";
+import * as L from "./llm.js?v=17";
+import * as Y from "./sync.js?v=17";
+import { GUIDES } from "./guides.js?v=17";
+import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=17";
 
-const VER = 16;
+const VER = 17;
 const GUIDE = { colab: "#/rehber/colab", kopru: "#/rehber/kopru", hf: "#/rehber/hf" };
 const app = document.getElementById("app");
 let cleanup = [];
@@ -307,9 +307,12 @@ async function Llm(chatId) {
         await L.setupModel((s, pct) => { chatState.step = s; if (pct != null) chatState.pct = pct; drawState(); });
         chatState.model = "on"; drawState();
       }
-      ai.pending = false; if (ai._el) ai._el.className = "bub ai"; setText("");
+      setText("Yazıyor…"); const t0 = Date.now(); let first = false;
+      const tick = setInterval(() => { if (!first) setText("Yazıyor… " + Math.round((Date.now() - t0) / 1000) + " sn"); }, 1000);
       const hist = chat.messages.filter(m => m !== ai && !m.error).slice(-30).map(m => ({ role: m.role, content: m.text }));
-      const r = await L.chat(hist, t => setText(L.hideTag(t)));
+      let r;
+      try { r = await L.chat(hist, t => { if (!first && t.trim()) { first = true; ai.pending = false; if (ai._el) ai._el.className = "bub ai"; } if (first) setText(L.hideTag(t)); }); }
+      finally { clearInterval(tick); ai.pending = false; if (ai._el) ai._el.className = "bub ai"; }
       const sp = L.splitImage(r.text, text);
       ai.text = sp.text || (sp.prompt ? "" : "(boş cevap)"); ai.stats = r.stats; chatState.stats = r.stats;
       if (sp.prompt) { ai.imgPrompt = sp.prompt; ai.imgStatus = "gen"; }
