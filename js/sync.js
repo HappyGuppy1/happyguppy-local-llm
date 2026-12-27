@@ -1,7 +1,7 @@
 // Sohbet/galeri eşitleme: kullanıcının KENDİ gizli Hugging Face deposu.
 // Her şey kasa şifresiyle (PBKDF2 → AES-GCM) şifrelenip öyle yüklenir; Hugging Face içeriği okuyamaz.
-import { store, raw, settings, saveSettings } from "./store.js?v=30";
-import { log } from "./colab.js?v=30";
+import { store, raw, settings, saveSettings } from "./store.js?v=31";
+import { log } from "./colab.js?v=31";
 
 const HF = "https://huggingface.co", REPO_NAME = "local-llm-veri";
 const listeners = new Set();
@@ -21,7 +21,7 @@ async function hf(path, opt = {}) {
   return r;
 }
 async function repo() {
-  if (sy.repo) return sy.repo;
+  if (sy.repo && settings().hfRepo === sy.repo) return sy.repo;
   const cached = settings().hfRepo;
   if (cached) return (sy.repo = cached);
   const me = await (await hf("/api/whoami-v2")).json();
@@ -38,10 +38,16 @@ async function readText(path) {
   if (!r.ok) throw new Error("Okunamadı " + path + " (" + r.status + ")");
   return r.text();
 }
-async function commit(ops, summary) {
+async function commit(ops, summary, retry = true) {
   const lines = [{ key: "header", value: { summary } }];
   for (const o of ops) lines.push(o.del ? { key: "deletedFile", value: { path: o.path } } : { key: "file", value: { path: o.path, content: btoa(unescape(encodeURIComponent(o.text))), encoding: "base64" } });
   const r = await hf("/api/datasets/" + (await repo()) + "/commit/main", { method: "POST", headers: { "Content-Type": "application/x-ndjson" }, body: lines.map(l => JSON.stringify(l)).join("\n") });
+  if (r.status === 404 && retry) {
+    // depo silinmiş (ya da başka hesap): hatırlananı unut, yeniden aç ve bir kez daha dene
+    log("hf depo bulunamadı, yeniden açılıyor", sy.repo);
+    sy.repo = null; await saveSettings({ hfRepo: "" });
+    return commit(ops, summary, false);
+  }
   if (!r.ok) { const t = await r.text(); log("hf commit", r.status, t.slice(0, 300)); throw new Error("Hugging Face'e yazılamadı (" + r.status + ")"); }
 }
 

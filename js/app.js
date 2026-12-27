@@ -1,11 +1,11 @@
-import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=30";
-import * as C from "./colab.js?v=30";
-import * as L from "./llm.js?v=30";
-import * as Y from "./sync.js?v=30";
-import { GUIDES } from "./guides.js?v=30";
-import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=30";
+import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=31";
+import * as C from "./colab.js?v=31";
+import * as L from "./llm.js?v=31";
+import * as Y from "./sync.js?v=31";
+import { GUIDES } from "./guides.js?v=31";
+import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=31";
 
-const VER = 30;
+const VER = 31;
 const GUIDE = { colab: "#/rehber/colab", kopru: "#/rehber/kopru", hf: "#/rehber/hf" };
 const app = document.getElementById("app");
 let cleanup = [];

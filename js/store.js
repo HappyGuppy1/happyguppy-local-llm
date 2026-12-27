@@ -89,7 +89,10 @@ export async function loadSettings() {
 }
 export function settings() { return cache || DEF; }
 export async function saveSettings(patch) {
-  cache = { ...(await loadSettings()), ...patch };
+  const old = await loadSettings();
+  // HF token değişince eski hesabın depo adı unutulsun
+  if (patch.hft !== undefined && patch.hft !== old.hft && patch.hfRepo === undefined) patch = { ...patch, hfRepo: "" };
+  cache = { ...old, ...patch };
   await store.put("kv", "settings", cache);
   return cache;
 }
