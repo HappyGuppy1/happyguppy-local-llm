@@ -1,6 +1,6 @@
 // GPU makinesinde model kurulumu, sohbet ve görsel üretimi (Python kodları)
-import { kernel, log } from "./colab.js?v=25";
-import { settings } from "./store.js?v=25";
+import { kernel, log } from "./colab.js?v=26";
+import { settings } from "./store.js?v=26";
 
 export const MODELS = {
   censored: { name: "GLM-4.7-Flash", tag: "hf.co/unsloth/GLM-4.7-Flash-GGUF:UD-Q3_K_XL" },
@@ -40,7 +40,7 @@ export function hideTag(text) { return stripThink(text).replace(IMG_TAG, "").rep
 const py = s => JSON.stringify(s);
 
 // Makinede bir kez tanımlanan yardımcılar
-const HV = 23;
+const HV = 24;
 const HELPERS = String.raw`
 import os, sys, json, time, shutil, subprocess, urllib.request
 class _LL:
@@ -84,12 +84,15 @@ class _LL:
         os.chmod("/usr/local/bin/ollama", 0o755)
     @staticmethod
     def setup(tag):
+        T = [time.time()]
+        def sure(ad):
+            print("SURE", ad, int(time.time() - T[0]), flush=True); T[0] = time.time()
         if not shutil.which("ollama"):
             print("ADIM kur", flush=True)
-            _LL.install()
+            _LL.install(); sure("kur")
         if not _LL.up():
-            env = dict(os.environ, OLLAMA_KEEP_ALIVE="-1", OLLAMA_CONTEXT_LENGTH="16384", OLLAMA_FLASH_ATTENTION="1", OLLAMA_GPU_OVERHEAD=str(3 * 1024**3))  # görsel modeli için 3 GB boş kalsın
-            subprocess.Popen(["nice", "-n", "15", "ollama", "serve"], env=env, stdout=open("/content/ollama.log", "a"), stderr=subprocess.STDOUT, start_new_session=True)
+            env = dict(os.environ, OLLAMA_KEEP_ALIVE="-1", OLLAMA_CONTEXT_LENGTH="8192", OLLAMA_FLASH_ATTENTION="1")
+            subprocess.Popen(["ollama", "serve"], env=env, stdout=open("/content/ollama.log", "a"), stderr=subprocess.STDOUT, start_new_session=True)
             for _ in range(90):
                 if _LL.up(): break
                 time.sleep(1)
@@ -104,13 +107,14 @@ class _LL:
                     if d.get("total") and d.get("completed"):
                         p = int(d["completed"] * 100 / d["total"])
                         if p != last and (p % 2 == 0): print("YUZDE", p, flush=True); last = p
+            sure("indir")
         for m in json.load(urllib.request.urlopen(_LL.URL + "/api/ps")).get("models", []):
             if m["name"].lower() != tag.lower():
                 _LL.post("/api/generate", {"model": m["name"], "keep_alive": 0}, 60).read()
         print("ADIM yukle", flush=True)
-        # ısınma: gerçek bir sohbet isteği (ilk cevaptaki uzun bekleme burada geçsin)
-        for _ in range(2):
-            _LL.post("/api/chat", {"model": tag, "messages": [{"role": "user", "content": "Merhaba, nasılsın?"}], "stream": False, "think": False, "keep_alive": -1, "options": {"num_predict": 24}}, 900).read()
+        # yükle + ısınma: tek kısa gerçek sohbet isteği (ilk cevaptaki bekleme burada geçsin)
+        _LL.post("/api/chat", {"model": tag, "messages": [{"role": "user", "content": "Merhaba"}], "stream": False, "think": False, "keep_alive": -1, "options": {"num_predict": 8}}, 900).read()
+        sure("yukle")
         _LL.tag = tag
         print("HAZIR", flush=True)
     @staticmethod
@@ -177,22 +181,24 @@ class _LL:
             from diffusers.pipelines.stable_diffusion.safety_checker import StableDiffusionSafetyChecker
             from transformers import CLIPImageProcessor
             p = AutoPipelineForText2Image.from_pretrained("stabilityai/sd-turbo", torch_dtype=torch.float16, variant="fp16", safety_checker=None, requires_safety_checker=False)
-            p.enable_model_cpu_offload()
+            p.enable_sequential_cpu_offload()  # GPU'nun çoğu LLM'de: çok az yer kullanır
             p.set_progress_bar_config(disable=True)
-            _LL.sc = StableDiffusionSafetyChecker.from_pretrained("CompVis/stable-diffusion-safety-checker", torch_dtype=torch.float16).to("cuda").eval()  # RAM yetmezliği olmasın
+            _LL.sc = StableDiffusionSafetyChecker.from_pretrained("CompVis/stable-diffusion-safety-checker", torch_dtype=torch.float16).eval()
             _LL.fe = CLIPImageProcessor.from_pretrained("CompVis/stable-diffusion-safety-checker")
             _LL.pipe = p
         W, H = (512, 512) if w == h else ((768, 512) if w > h else (512, 768))
         def run():
             return _LL.pipe(prompt=prompt, num_inference_steps=4, guidance_scale=0.0, width=W, height=H).images[0]
-        try:
-            img = run()
-        except torch.cuda.OutOfMemoryError:
-            torch.cuda.empty_cache(); _LL.pipe.enable_sequential_cpu_offload(); img = run()
+        img = run()
         torch.cuda.empty_cache()
         with torch.no_grad():
-            x = _LL.fe(img, return_tensors="pt").pixel_values.to("cuda", torch.float16)
-            _, bad = _LL.sc(clip_input=x, images=[np.array(img)])
+            try:
+                _LL.sc.to("cuda", torch.float16); x = _LL.fe(img, return_tensors="pt").pixel_values.to("cuda", torch.float16)
+                _, bad = _LL.sc(clip_input=x, images=[np.array(img)])
+            except torch.cuda.OutOfMemoryError:
+                torch.cuda.empty_cache(); _LL.sc.to("cpu", torch.float32); x = _LL.fe(img, return_tensors="pt").pixel_values
+                _, bad = _LL.sc(clip_input=x, images=[np.array(img)])
+            _LL.sc.to("cpu"); torch.cuda.empty_cache()
         return None if bad[0] else img
 print("ok")
 `;
@@ -214,6 +220,7 @@ export async function setupModel(onStep) {
       for (const line of t.split("\n")) {
         const s = line.trim();
         if (s.startsWith("ADIM ")) onStep(s.slice(5));
+        else if (s.startsWith("SURE ")) log("model süresi", s.slice(5) + " sn");
         else if (s.startsWith("KURYUZDE ")) onStep("kur", +s.slice(9));
         else if (s.startsWith("YUZDE ")) onStep("indir", +s.slice(6));
         else if (s === "HAZIR") { ok = true; onStep("hazir"); }
