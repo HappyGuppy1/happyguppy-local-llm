@@ -1,6 +1,6 @@
 // GPU makinesinde model kurulumu, sohbet ve görsel üretimi (Python kodları)
-import { kernel, log, st as gpu } from "./colab.js?v=29";
-import { settings } from "./store.js?v=29";
+import { kernel, log, st as gpu } from "./colab.js?v=30";
+import { settings } from "./store.js?v=30";
 
 export const MODELS = {
   censored: { name: "GLM-4.7-Flash", tag: "hf.co/unsloth/GLM-4.7-Flash-GGUF:UD-Q3_K_XL" },
@@ -40,7 +40,7 @@ export function hideTag(text) { return stripThink(text).replace(IMG_TAG, "").rep
 const py = s => JSON.stringify(s);
 
 // Makinede bir kez tanımlanan yardımcılar
-const HV = 26;
+const HV = 27;
 const HELPERS = String.raw`
 import os, sys, json, time, shutil, subprocess, urllib.request
 class _LL:
@@ -150,6 +150,35 @@ class _LL:
                 _LL.pdl(url, dest, l["size"], prog)
         os.makedirs(os.path.dirname(mpath), exist_ok=True)
         open(mpath, "wb").write(raw)
+    TPL = '[gMASK]<sop>{{- range .Messages }}{{- if eq .Role "system" }}<|system|>{{ .Content }}{{- else if eq .Role "user" }}<|user|>{{ .Content }}{{- else if eq .Role "assistant" }}<|assistant|></think>{{ .Content }}{{- end }}{{- end }}<|assistant|></think>'
+    PARAMS = '{"stop":["<|user|>","<|observation|>","<|system|>"]}'
+    @staticmethod
+    def fix_template(tag):
+        # hf.co'nun verdiği şablon düşünmeyi kapatmıyor ve sohbet geçmişini düzgün kurmuyor:
+        # GLM-4.7'nin kendi şablonunun "düşünme kapalı" hali (<|assistant|></think>) ile değiştir
+        import hashlib
+        if not tag.startswith("hf.co/"): return
+        repo, q = tag[len("hf.co/"):].rsplit(":", 1)
+        root = "/root/.ollama/models"
+        mpath = os.path.join(root, "manifests", "hf.co", *repo.split("/"), q)
+        if not os.path.exists(mpath): return
+        m = json.load(open(mpath))
+        def blob(text):
+            b = text.encode(); d = "sha256:" + hashlib.sha256(b).hexdigest()
+            f = root + "/blobs/" + d.replace(":", "-")
+            if not os.path.exists(f): open(f, "wb").write(b)
+            return d, len(b)
+        changed = False
+        for kind, text in (("template", _LL.TPL), ("params", _LL.PARAMS)):
+            d, n = blob(text)
+            mt = "application/vnd.ollama.image." + kind
+            ls = [l for l in m["layers"] if l.get("mediaType") == mt]
+            if ls and ls[0]["digest"] == d: continue
+            m["layers"] = [l for l in m["layers"] if l.get("mediaType") != mt] + [{"mediaType": mt, "digest": d, "size": n}]
+            changed = True
+        if changed:
+            open(mpath, "w").write(json.dumps(m))
+            print("şablon düzeltildi", flush=True)
     @staticmethod
     def setup(tag):
         import threading
@@ -189,6 +218,7 @@ class _LL:
                         p = int(d["completed"] * 100 / d["total"])
                         if p != last and (p % 2 == 0): print("YUZDE", p, flush=True); last = p
             sure("indir")
+        _LL.fix_template(tag)
         for m in json.load(urllib.request.urlopen(_LL.URL + "/api/ps")).get("models", []):
             if m["name"].lower() != tag.lower():
                 _LL.post("/api/generate", {"model": m["name"], "keep_alive": 0}, 60).read()
