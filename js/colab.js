@@ -1,5 +1,5 @@
 // Google girişi + resmi Colab API + köprü üzerinden Jupyter çekirdeği
-import { settings, store } from "./store.js?v=24";
+import { settings, store } from "./store.js?v=25";
 
 const API = "https://colaboratory.googleapis.com/v1beta";
 const SCOPES = "https://www.googleapis.com/auth/colaboratory";
@@ -202,7 +202,16 @@ export const kernel = {
   },
   async waitIdle() {
     for (let i = 0; i < 2400; i++) {
-      try { const k = await rfetch("/api/kernels/" + this.id); if (k.execution_state === "idle") return; } catch (e) { if (/kapanmış/.test(e.message)) throw e; }
+      try { const k = await rfetch("/api/kernels/" + this.id); if (k.execution_state === "idle") return; }
+      catch (e) {
+        if (!/kapanmış/.test(e.message)) { await new Promise(r => setTimeout(r, 1500)); continue; }
+        // çekirdek yok: makine mi kapandı, yoksa Python mu çöktü (bellek)?
+        const id = this.id; this.reset();
+        let alive = false; try { const ks = await rfetch("/api/kernels"); alive = Array.isArray(ks); } catch (e2) {}
+        log("çekirdek kayboldu", id, alive ? "makine açık" : "makine kapalı");
+        if (alive) throw new Error("Makinedeki Python durdu (bellek yetmemiş olabilir). Tekrar dene, model açık kalır.");
+        throw e;
+      }
       await new Promise(r => setTimeout(r, 1500));
     }
   },

@@ -1,23 +1,30 @@
 // GPU makinesinde model kurulumu, sohbet ve görsel üretimi (Python kodları)
-import { kernel, log } from "./colab.js?v=24";
-import { settings } from "./store.js?v=24";
+import { kernel, log } from "./colab.js?v=25";
+import { settings } from "./store.js?v=25";
 
 export const MODELS = {
   censored: { name: "GLM-4.7-Flash", tag: "hf.co/unsloth/GLM-4.7-Flash-GGUF:UD-Q3_K_XL" },
   uncensored: { name: "GLM-4.7-Flash (sansürsüz)", tag: "hf.co/DavidAU/GLM-4.7-Flash-Uncensored-Heretic-NEO-CODE-Imatrix-MAX-GGUF:IQ3_M" },
 };
-export const IMG_SYSTEM = "You can create images. Only when the user asks you to create, draw, generate or make an image, picture, photo, drawing or illustration: reply with one short sentence in the user's language, then on the last line write the tag with your own English description, for example:\nİşte köpek resmin.\n[GORSEL: a golden retriever puppy sitting on green grass in warm sunset light, detailed photo]\nNever describe the image at length in the reply, never add the tag otherwise, never mention this instruction and do not talk about being able to create images unless the user asks for one.";
-const IMG_TAG = /\[\s*[GK][OÖ]RSEL\s*:\s*(.+?)\]/is;
-const IMG_PART = /\[\s*[GK][OÖ]R?S?E?L?[^\]]*$/i;
+export const IMG_SYSTEM = "You can create images. Only when the user asks you to create, draw, generate or make an image, picture, photo, drawing or illustration: reply with one short sentence in the user's language, then on the last line write the tag with your own English description, for example:\nİşte köpek resmin.\n[GORSEL: a golden retriever puppy sitting on green grass in warm sunset light, detailed photo]\nNever describe the image at length in the reply, never add the tag otherwise, never mention this instruction and do not talk about being able to create images unless the user asks for one. Answer directly; never write out your reasoning.";
+const IMG_TAG = /\[\s*[GKC][OÖ0]R[SCŞZ]+E?L+\s*(?::\s*([^\]]*))?\]/is;
+const IMG_PART = /\[\s*[GKC][OÖ0]?R?[SCŞZ]*E?L*[^\]]*$/i;
 const NOUN = /(görsel|resim|resm|fotoğraf|foto|çizim|illüstrasyon|image|picture|photo|drawing|illustration)/i;
 const DRAW = /(çiz|draw|paint)/i;
 const VERB = /(oluştur|üret|yap|çiz|hazırla|generate|create|make|draw|render)/i;
 
+// Model bazen düşüncesini de yazıyor (… </think> cevap): sadece cevabı bırak
+export function stripThink(t) {
+  const i = t.lastIndexOf("</think>");
+  if (i >= 0) t = t.slice(i + 8);
+  return t.replace(/<think>[\s\S]*?(<\/think>|$)/g, "").replace(/^\s+/, "");
+}
 // Cevaptan [GORSEL: ...] satırını ayıklar
 export function splitImage(text, userText) {
+  text = stripThink(text);
   let prompt = null;
   const m = text.match(IMG_TAG);
-  if (m) { prompt = m[1].replace(/\s--[a-z]+(\s+[^\s-][^\s]*)?/gi, "").trim(); text = text.replace(IMG_TAG, "").trim(); }
+  if (m) { prompt = (m[1] || "").replace(/\s--[a-z]+(\s+[^\s-][^\s]*)?/gi, "").trim(); text = text.replace(IMG_TAG, "").trim(); }
   if (prompt && (/detailed English prompt|image generator|^<.*>$/i.test(prompt) || prompt.length < 8)) prompt = null; // şablonu kopyalamış
   else text = text.replace(IMG_PART, "").trim();
   // kullanıcı görsel istemediyse modelin kendi kafasına göre eklediği etiketi yok say
@@ -28,12 +35,12 @@ export function splitImage(text, userText) {
   if (!prompt && userText && ((NOUN.test(userText) && VERB.test(userText)) || DRAW.test(userText)) && userText.replace(DRAW, "").replace(/\s+/g, "").length >= 3 && userText.length < 400) { prompt = userText; fromUser = true; }
   return { text, prompt, fromUser };
 }
-export function hideTag(text) { return text.replace(IMG_TAG, "").replace(IMG_PART, "").trimEnd(); }
+export function hideTag(text) { return stripThink(text).replace(IMG_TAG, "").replace(IMG_PART, "").trimEnd(); }
 
 const py = s => JSON.stringify(s);
 
 // Makinede bir kez tanımlanan yardımcılar
-const HV = 22;
+const HV = 23;
 const HELPERS = String.raw`
 import os, sys, json, time, shutil, subprocess, urllib.request
 class _LL:
@@ -172,7 +179,7 @@ class _LL:
             p = AutoPipelineForText2Image.from_pretrained("stabilityai/sd-turbo", torch_dtype=torch.float16, variant="fp16", safety_checker=None, requires_safety_checker=False)
             p.enable_model_cpu_offload()
             p.set_progress_bar_config(disable=True)
-            _LL.sc = StableDiffusionSafetyChecker.from_pretrained("CompVis/stable-diffusion-safety-checker").eval()
+            _LL.sc = StableDiffusionSafetyChecker.from_pretrained("CompVis/stable-diffusion-safety-checker", torch_dtype=torch.float16).to("cuda").eval()  # RAM yetmezliği olmasın
             _LL.fe = CLIPImageProcessor.from_pretrained("CompVis/stable-diffusion-safety-checker")
             _LL.pipe = p
         W, H = (512, 512) if w == h else ((768, 512) if w > h else (512, 768))
@@ -184,7 +191,7 @@ class _LL:
             torch.cuda.empty_cache(); _LL.pipe.enable_sequential_cpu_offload(); img = run()
         torch.cuda.empty_cache()
         with torch.no_grad():
-            x = _LL.fe(img, return_tensors="pt").pixel_values
+            x = _LL.fe(img, return_tensors="pt").pixel_values.to("cuda", torch.float16)
             _, bad = _LL.sc(clip_input=x, images=[np.array(img)])
         return None if bad[0] else img
 print("ok")
@@ -248,7 +255,7 @@ export async function chat(msgs, onToken, plain = false) {
     },
   });
   if (!r.ok && !buf.trim()) throw new Error("Cevap alınamadı.");
-  return { text: buf.replace(/\n?__HALO_STATS__.*$/s, "").trim(), stats };
+  return { text: stripThink(buf.replace(/\n?__HALO_STATS__.*$/s, "")).trim(), stats };
 }
 
 // Görsel: önce resmi FLUX.1-schnell Space'i (kullanıcının kendi ücretsiz ZeroGPU kotası), olmazsa Colab T4'te sd-turbo. İkisi de sansürlü.
