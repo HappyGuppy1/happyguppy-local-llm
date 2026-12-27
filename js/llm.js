@@ -1,6 +1,6 @@
 // GPU makinesinde model kurulumu, sohbet ve görsel üretimi (Python kodları)
-import { kernel, log } from "./colab.js?v=27";
-import { settings } from "./store.js?v=27";
+import { kernel, log, st as gpu } from "./colab.js?v=28";
+import { settings } from "./store.js?v=28";
 
 export const MODELS = {
   censored: { name: "GLM-4.7-Flash", tag: "hf.co/unsloth/GLM-4.7-Flash-GGUF:UD-Q3_K_XL" },
@@ -40,7 +40,7 @@ export function hideTag(text) { return stripThink(text).replace(IMG_TAG, "").rep
 const py = s => JSON.stringify(s);
 
 // Makinede bir kez tanımlanan yardımcılar
-const HV = 25;
+const HV = 26;
 const HELPERS = String.raw`
 import os, sys, json, time, shutil, subprocess, urllib.request
 class _LL:
@@ -57,7 +57,7 @@ class _LL:
         r = urllib.request.Request(_LL.URL + path, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
         return urllib.request.urlopen(r, timeout=timeout)
     @staticmethod
-    def install():
+    def install(quiet=False):
         # Ollama'yı GitHub'dan indirip /usr/local'a açar (install.sh yok, apt yok)
         import tarfile
         try:
@@ -74,28 +74,109 @@ class _LL:
                 d = s.f.read(k); s.n += len(d)
                 if total:
                     p = s.n * 100 // total
-                    if p != s.last and p % 5 == 0: print("KURYUZDE", p, flush=True); s.last = p
+                    if p != s.last and p % 5 == 0 and not quiet: print("KURYUZDE", p, flush=True); s.last = p
                 return d
         with zstandard.ZstdDecompressor().stream_reader(_P(r)) as z:
             with tarfile.open(fileobj=z, mode="r|") as t:
-                t.extractall("/usr/local")
+                for mem in t:
+                    # T4 için sadece CUDA 12 gerekli (CUDA 13 her açılışta GPU kodunu derliyor: +2,5 dk)
+                    if any(x in mem.name for x in ("cuda_v13", "vulkan", "rocm", "mlx")): continue
+                    t.extract(mem, "/usr/local")
         if not os.path.exists("/usr/local/bin/ollama"):
             raise RuntimeError("Ollama kurulamadı: dosya açılmadı")
         os.chmod("/usr/local/bin/ollama", 0o755)
     @staticmethod
+    def pdl(url, dest, size, prog=None, threads=16, chunk=64 << 20):
+        # paralel parça parça indirme (tek bağlantıdan çok daha hızlı)
+        import threading, queue
+        with urllib.request.urlopen(urllib.request.Request(url, method="HEAD"), timeout=60) as r:
+            final = r.geturl()
+        fd = os.open(dest + ".part", os.O_RDWR | os.O_CREAT, 0o644); os.ftruncate(fd, size)
+        q = queue.Queue()
+        for st in range(0, size, chunk): q.put(st)
+        done = [0]; err = []; lock = threading.Lock()
+        def work():
+            while not err:
+                try: st = q.get_nowait()
+                except queue.Empty: return
+                en = min(size, st + chunk) - 1
+                for attempt in range(6):
+                    got = 0
+                    try:
+                        r = urllib.request.urlopen(urllib.request.Request(final, headers={"Range": "bytes=%d-%d" % (st, en)}), timeout=120)
+                        while True:
+                            b = r.read(1 << 20)
+                            if not b: break
+                            os.pwrite(fd, b, st + got); got += len(b)
+                            with lock: done[0] += len(b)
+                        if got != en + 1 - st: raise IOError("eksik parça")
+                        break
+                    except Exception as ex:
+                        with lock: done[0] -= got
+                        if attempt == 5: err.append(ex)
+                        time.sleep(2)
+        ts = [threading.Thread(target=work, daemon=True) for _ in range(threads)]
+        for t in ts: t.start()
+        last = -1
+        while any(t.is_alive() for t in ts):
+            time.sleep(1)
+            p = done[0] * 100 // size
+            if prog and p != last: prog(p); last = p
+        os.close(fd)
+        if err: raise RuntimeError("indirme hatası: %s" % err[0])
+        os.rename(dest + ".part", dest)
+    @staticmethod
+    def fetch(tag, prog=None):
+        # hf.co/<depo>:<tür> modelini Ollama'nın kullandığı kayıttan doğrudan, paralel indirir.
+        # Ollama pull indirdikten sonra 14 GB'ı ikinci kez okuyup doğruluyor (~1,5 dk); burada parçalar boyutla kontrol edilir.
+        import hashlib
+        repo, q = tag[len("hf.co/"):].rsplit(":", 1)
+        root = "/root/.ollama/models"
+        mpath = os.path.join(root, "manifests", "hf.co", *repo.split("/"), q)
+        if os.path.exists(mpath): return
+        H = {"Accept": "application/vnd.docker.distribution.manifest.v2+json"}
+        raw = urllib.request.urlopen(urllib.request.Request("https://hf.co/v2/%s/manifests/%s" % (repo, q), headers=H), timeout=60).read()
+        m = json.loads(raw)
+        os.makedirs(root + "/blobs", exist_ok=True)
+        for l in [m["config"]] + m["layers"]:
+            dest = root + "/blobs/" + l["digest"].replace(":", "-")
+            if os.path.exists(dest) and os.path.getsize(dest) == l["size"]: continue
+            url = "https://hf.co/v2/%s/blobs/%s" % (repo, l["digest"])
+            if l["size"] < (64 << 20):
+                data = urllib.request.urlopen(url, timeout=120).read()
+                if "sha256:" + hashlib.sha256(data).hexdigest() != l["digest"]: raise RuntimeError("bozuk dosya: " + l["digest"])
+                open(dest, "wb").write(data)
+            else:
+                _LL.pdl(url, dest, l["size"], prog)
+        os.makedirs(os.path.dirname(mpath), exist_ok=True)
+        open(mpath, "wb").write(raw)
+    @staticmethod
     def setup(tag):
+        import threading
         T = [time.time()]
         def sure(ad):
-            print("SURE", ad, int(time.time() - T[0]), flush=True); T[0] = time.time()
+            print("SURE", ad, int(time.time() - T[0]), flush=True)
+        # model indirme ile Ollama kurulumu aynı anda
+        dlerr = []; th = None
+        if tag.startswith("hf.co/"):
+            print("ADIM indir", flush=True)
+            def dl():
+                try: _LL.fetch(tag, lambda p: print("YUZDE", p, flush=True))
+                except Exception as e: dlerr.append(e)
+            th = threading.Thread(target=dl); th.start()
         if not shutil.which("ollama"):
-            print("ADIM kur", flush=True)
-            _LL.install(); sure("kur")
+            if not th: print("ADIM kur", flush=True)
+            _LL.install(quiet=th is not None); sure("kur")
         if not _LL.up():
-            env = dict(os.environ, OLLAMA_KEEP_ALIVE="-1", OLLAMA_CONTEXT_LENGTH="8192", OLLAMA_FLASH_ATTENTION="1")
+            env = dict(os.environ, OLLAMA_KEEP_ALIVE="-1", OLLAMA_CONTEXT_LENGTH="8192", OLLAMA_FLASH_ATTENTION="1", OLLAMA_LLM_LIBRARY="cuda_v12")
             subprocess.Popen(["ollama", "serve"], env=env, stdout=open("/content/ollama.log", "a"), stderr=subprocess.STDOUT, start_new_session=True)
             for _ in range(90):
                 if _LL.up(): break
                 time.sleep(1)
+        if th:
+            th.join()
+            if dlerr: print("indirme yedek yoldan:", dlerr[0], flush=True)
+            else: sure("indir")
         have = [m["name"] for m in json.load(urllib.request.urlopen(_LL.URL + "/api/tags"))["models"]]
         if tag not in have and tag.lower() not in [h.lower() for h in have]:
             print("ADIM indir", flush=True)
@@ -253,9 +334,10 @@ export async function setupModel(onStep) {
   let ok = false, err = "", off = 0, dead = 0;
   const t0 = Date.now();
   while (!ok) {
+    if (gpu.phase !== "on") throw new Error("GPU kapatıldı");
     let out = "";
     try { await kernel.run("_LL.poll(" + off + ")", { out: (t, e) => { if (!e) out += t; } }); }
-    catch (e) { if (/kapanmış|durdu/.test(e.message)) throw e; }
+    catch (e) { if (/kapanmış|durdu/.test(e.message) || gpu.phase !== "on") throw e; await new Promise(r => setTimeout(r, 2000)); continue; }
     const m = out.match(/__POLL__ (\d+) (\d)/);
     if (m) {
       off = +m[1];
@@ -295,7 +377,9 @@ export async function englishPrompt(userText) {
 // Sohbet: msgs = [{role, content}], onToken(metinParçası)
 export async function chat(msgs, onToken, plain = false) {
   const tag = readyTag;
-  const all = plain ? msgs : [{ role: "system", content: IMG_SYSTEM }, ...msgs];
+  // görsel talimatı sadece kullanıcı görsel isteyince eklenir (yoksa küçük model "Selam"a bile görsel tarifi yazabiliyor)
+  const lastUser = [...msgs].reverse().find(m => m.role === "user")?.content || "";
+  const all = plain || !(NOUN.test(lastUser) || DRAW.test(lastUser)) ? msgs : [{ role: "system", content: IMG_SYSTEM }, ...msgs];
   let stats = null, buf = "";
   const r = await kernel.runSafe("_LL.chat(" + py(tag) + ", json.loads(" + py(JSON.stringify(all)) + "))", {
     out: (t, isErr) => {

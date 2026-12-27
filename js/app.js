@@ -1,11 +1,11 @@
-import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=27";
-import * as C from "./colab.js?v=27";
-import * as L from "./llm.js?v=27";
-import * as Y from "./sync.js?v=27";
-import { GUIDES } from "./guides.js?v=27";
-import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=27";
+import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=28";
+import * as C from "./colab.js?v=28";
+import * as L from "./llm.js?v=28";
+import * as Y from "./sync.js?v=28";
+import { GUIDES } from "./guides.js?v=28";
+import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=28";
 
-const VER = 27;
+const VER = 28;
 const GUIDE = { colab: "#/rehber/colab", kopru: "#/rehber/kopru", hf: "#/rehber/hf" };
 const app = document.getElementById("app");
 let cleanup = [];
@@ -259,14 +259,14 @@ async function Llm(chatId, fresh) {
   const drawState = () => {
     const ph = C.st.phase;
     let t, k = "";
-    if (chatState.model === "setup") { t = chatState.step === "indir" ? "Model indiriliyor · %" + (chatState.pct || 0) : chatState.step === "kur" ? "Model hazırlanıyor · kurulum" : "Model hazırlanıyor · yükleniyor"; k = "warn"; }
+    if (chatState.model === "setup" && ph === "on") { t = chatState.step === "indir" ? "Model indiriliyor · %" + (chatState.pct || 0) : chatState.step === "kur" ? "Model hazırlanıyor · kurulum" : "Model hazırlanıyor · yükleniyor"; k = "warn"; }
     else if (ph === "asking") { t = "Açılıyor · GPU makinesi isteniyor"; k = "warn"; }
     else if (ph === "on" && L.modelReady()) { t = model().name + (chatState.stats ? " · " + chatState.stats + " tok/s" : " · hazır"); k = "ok"; }
     else if (ph === "on") { t = "Oturum açık · model yüklenmedi"; }
     else t = "Model kapalı · mesaj yazınca başlar";
-    mstate.replaceChildren(...[pill(t, k), ph === "on" ? h("button.btn.sm.sec", { onclick: async () => { await C.closeGpu(); L.forgetModel(); drawState(); } }, "Kapat") : null].filter(Boolean));
+    mstate.replaceChildren(...[pill(t, k), ph === "on" ? h("button.btn.sm.sec", { onclick: async e => { e.target.disabled = true; chatState.model = "off"; await C.closeGpu(); L.forgetModel(); drawState(); } }, "Kapat") : null].filter(Boolean));
   };
-  onGpu(() => { if (C.st.phase !== "on") L.forgetModel(); drawState(); });
+  onGpu(() => { if (C.st.phase !== "on") { L.forgetModel(); if (chatState.model !== "off" && C.st.phase === "off") chatState.model = "off"; } drawState(); });
   const drawMsgs = () => {
     if (!chat || !chat.messages.length) {
       msgs.replaceChildren(h("div.empty", {}, h("b", {}, model().name), "Mesaj yazınca GPU ve model kapalıysa kendiliğinden açılır (ilk açılış birkaç dakika sürer).", h("br"), h("br"), "Görsel de üretir: \"bir kedi resmi çiz\" yaz."));
@@ -329,7 +329,9 @@ async function Llm(chatId, fresh) {
       }
     } catch (e) {
       chatState.model = C.st.phase === "on" && L.modelReady() ? "on" : "off";
-      ai.pending = false; ai.error = true; ai.text = "Hata: " + e.message; drawMsgs(); await persist(); drawState();
+      ai.pending = false; ai.error = true;
+      ai.text = C.st.phase === "on" ? "Hata: " + e.message : "GPU kapatıldı. Mesajı tekrar gönderince yeniden açılır.";
+      drawMsgs(); await persist(); drawState();
     }
     chatState.busy = false; sendBtn.disabled = !ta.value.trim();
   }
