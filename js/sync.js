@@ -1,7 +1,7 @@
 // Sohbet/galeri eşitleme: kullanıcının KENDİ gizli Hugging Face deposu.
 // Her şey kasa şifresiyle (PBKDF2 → AES-GCM) şifrelenip öyle yüklenir; Hugging Face içeriği okuyamaz.
-import { store, raw, settings, saveSettings } from "./store.js?v=28";
-import { log } from "./colab.js?v=28";
+import { store, raw, settings, saveSettings } from "./store.js?v=29";
+import { log } from "./colab.js?v=29";
 
 const HF = "https://huggingface.co", REPO_NAME = "local-llm-veri";
 const listeners = new Set();
@@ -104,7 +104,12 @@ export async function syncNow() {
       changed = await doSync();
       if (changed) sy.rev = (sy.rev || 0) + 1;
       sy.state = "ready"; sy.note = ""; sy.last = Date.now();
-    } catch (e) { sy.state = "err"; sy.note = e.message; log("eşitleme", e.message); }
+    } catch (e) {
+      log("eşitleme", e.message);
+      // internet kısa süre koptuysa kırmızı uyarı gösterme, sonraki denemede düzelir
+      if (/Failed to fetch|NetworkError|Load failed/i.test(e.message)) { sy.state = K ? "ready" : sy.state; sy.note = ""; schedule(15000); }
+      else { sy.state = "err"; sy.note = e.message; }
+    }
     emit();
     return changed;
   })();

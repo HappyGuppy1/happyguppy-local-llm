@@ -1,11 +1,11 @@
-import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=28";
-import * as C from "./colab.js?v=28";
-import * as L from "./llm.js?v=28";
-import * as Y from "./sync.js?v=28";
-import { GUIDES } from "./guides.js?v=28";
-import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=28";
+import { store, loadSettings, saveSettings, settings, uid } from "./store.js?v=29";
+import * as C from "./colab.js?v=29";
+import * as L from "./llm.js?v=29";
+import * as Y from "./sync.js?v=29";
+import { GUIDES } from "./guides.js?v=29";
+import { h, icon, ib, screen, go, toast, dialog, confirmBox, prompt, menuAt, longPress, pill, seg, ago } from "./ui.js?v=29";
 
-const VER = 28;
+const VER = 29;
 const GUIDE = { colab: "#/rehber/colab", kopru: "#/rehber/kopru", hf: "#/rehber/hf" };
 const app = document.getElementById("app");
 let cleanup = [];
@@ -239,6 +239,7 @@ async function Notebook(id) {
 }
 
 // ---------------- LLM sohbet ----------------
+const fmtSec = x => { x = Math.max(0, Math.round(x)); return x < 60 ? x + " sn" : Math.floor(x / 60) + " dk " + (x % 60) + " sn"; };
 const chatState = { busy: false, model: "off", pct: 0, stats: null };
 function groupOf(ms) {
   const d0 = new Date(); d0.setHours(0, 0, 0, 0); const t = d0.getTime();
@@ -259,7 +260,7 @@ async function Llm(chatId, fresh) {
   const drawState = () => {
     const ph = C.st.phase;
     let t, k = "";
-    if (chatState.model === "setup" && ph === "on") { t = chatState.step === "indir" ? "Model indiriliyor · %" + (chatState.pct || 0) : chatState.step === "kur" ? "Model hazırlanıyor · kurulum" : "Model hazırlanıyor · yükleniyor"; k = "warn"; }
+    if (chatState.model === "setup" && ph === "on") { t = (chatState.step === "indir" ? "Model indiriliyor · %" + (chatState.pct || 0) : chatState.step === "kur" ? "Model hazırlanıyor · kurulum" : "Model hazırlanıyor · yükleniyor") + " · " + fmtSec((Date.now() - (chatState.since || Date.now())) / 1000); k = "warn"; }
     else if (ph === "asking") { t = "Açılıyor · GPU makinesi isteniyor"; k = "warn"; }
     else if (ph === "on" && L.modelReady()) { t = model().name + (chatState.stats ? " · " + chatState.stats + " tok/s" : " · hazır"); k = "ok"; }
     else if (ph === "on") { t = "Oturum açık · model yüklenmedi"; }
@@ -302,7 +303,8 @@ async function Llm(chatId, fresh) {
     try {
       if (C.st.phase !== "on") { setText("Model hazırlanınca cevaplanacak…"); await C.openGpu(); }
       if (!L.modelReady()) {
-        chatState.model = "setup"; chatState.step = "kur"; drawState();
+        chatState.model = "setup"; chatState.step = "kur"; chatState.since = Date.now(); drawState();
+        const tk = setInterval(() => { if (chatState.model !== "setup") return clearInterval(tk); if (mstate.isConnected) drawState(); }, 1000);
         setText("Model hazırlanıyor… (ilk açılışta birkaç dakika)");
         await L.setupModel((s, pct) => { chatState.step = s; if (pct != null) chatState.pct = pct; drawState(); });
         chatState.model = "on"; drawState();

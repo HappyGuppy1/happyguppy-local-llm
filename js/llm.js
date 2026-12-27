@@ -1,6 +1,6 @@
 // GPU makinesinde model kurulumu, sohbet ve görsel üretimi (Python kodları)
-import { kernel, log, st as gpu } from "./colab.js?v=28";
-import { settings } from "./store.js?v=28";
+import { kernel, log, st as gpu } from "./colab.js?v=29";
+import { settings } from "./store.js?v=29";
 
 export const MODELS = {
   censored: { name: "GLM-4.7-Flash", tag: "hf.co/unsloth/GLM-4.7-Flash-GGUF:UD-Q3_K_XL" },
@@ -331,13 +331,18 @@ export async function setupModel(onStep) {
   await kernel.unstick();
   await ensureHelpers();
   await kernel.run("_LL.bg(" + py(tag) + ")", {});
-  let ok = false, err = "", off = 0, dead = 0;
+  let ok = false, err = "", off = 0, dead = 0, netFail = 0;
   const t0 = Date.now();
   while (!ok) {
     if (gpu.phase !== "on") throw new Error("GPU kapatıldı");
     let out = "";
     try { await kernel.run("_LL.poll(" + off + ")", { out: (t, e) => { if (!e) out += t; } }); }
-    catch (e) { if (/kapanmış|durdu/.test(e.message) || gpu.phase !== "on") throw e; await new Promise(r => setTimeout(r, 2000)); continue; }
+    catch (e) {
+      if (/kapanmış|durdu|ulaşılamıyor/.test(e.message) || gpu.phase !== "on") throw e;
+      if (++netFail >= 15) throw new Error("Makineye ulaşılamıyor (internet bağlantını kontrol et). Model makinede hazırlanmaya devam ediyor, tekrar yazınca kaldığı yerden sürer.");
+      await new Promise(r => setTimeout(r, 2000)); continue;
+    }
+    netFail = 0;
     const m = out.match(/__POLL__ (\d+) (\d)/);
     if (m) {
       off = +m[1];

@@ -1,5 +1,5 @@
 // Google girişi + resmi Colab API + köprü üzerinden Jupyter çekirdeği
-import { settings, store } from "./store.js?v=28";
+import { settings, store } from "./store.js?v=29";
 
 const API = "https://colaboratory.googleapis.com/v1beta";
 const SCOPES = "https://www.googleapis.com/auth/colaboratory";
@@ -201,10 +201,15 @@ export const kernel = {
     });
   },
   async waitIdle() {
+    let fails = 0;
     for (let i = 0; i < 2400; i++) {
-      try { const k = await rfetch("/api/kernels/" + this.id); if (k.execution_state === "idle") return; }
+      try { const k = await rfetch("/api/kernels/" + this.id); fails = 0; if (k.execution_state === "idle") return; }
       catch (e) {
-        if (!/kapanmış/.test(e.message)) { await new Promise(r => setTimeout(r, 1500)); continue; }
+        if (!/kapanmış/.test(e.message)) {
+          // internet yok / köprü cevap vermiyor: sonsuza kadar bekleme
+          if (++fails >= 20) throw new Error("Makineye ulaşılamıyor (internet bağlantını kontrol et). Model makinede hazırlanmaya devam ediyor, tekrar yazınca kaldığı yerden sürer.");
+          await new Promise(r => setTimeout(r, 1500)); continue;
+        }
         // çekirdek yok: makine mi kapandı, yoksa Python mu çöktü (bellek)?
         const id = this.id; this.reset();
         let alive = false; try { const ks = await rfetch("/api/kernels"); alive = Array.isArray(ks); } catch (e2) {}
