@@ -1,6 +1,6 @@
 // GPU makinesinde model kurulumu, sohbet ve görsel üretimi (Python kodları)
-import { kernel, log } from "./colab.js?v=26";
-import { settings } from "./store.js?v=26";
+import { kernel, log } from "./colab.js?v=27";
+import { settings } from "./store.js?v=27";
 
 export const MODELS = {
   censored: { name: "GLM-4.7-Flash", tag: "hf.co/unsloth/GLM-4.7-Flash-GGUF:UD-Q3_K_XL" },
@@ -40,7 +40,7 @@ export function hideTag(text) { return stripThink(text).replace(IMG_TAG, "").rep
 const py = s => JSON.stringify(s);
 
 // Makinede bir kez tanımlanan yardımcılar
-const HV = 24;
+const HV = 25;
 const HELPERS = String.raw`
 import os, sys, json, time, shutil, subprocess, urllib.request
 class _LL:
@@ -117,6 +117,37 @@ class _LL:
         sure("yukle")
         _LL.tag = tag
         print("HAZIR", flush=True)
+    @staticmethod
+    def bg(tag):
+        # kurulumu ayrı bir süreçte başlatır: sayfa kapansa / bağlantı kopsa da sürer, çekirdeği kilitlemez
+        try:
+            pid, t = open("/content/.ll_pid").read().split(" ", 1)
+            os.kill(int(pid), 0)
+            if t == tag: print("CALISIYOR", flush=True); return
+            os.kill(int(pid), 9)
+        except Exception:
+            pass
+        p = subprocess.Popen([sys.executable, "-u", "-c", "exec(open('/content/ll_helpers.py').read()); _LL.setup(%r)" % tag],
+                             stdout=open("/content/ll_setup.log", "w"), stderr=subprocess.STDOUT, start_new_session=True, cwd="/content")
+        open("/content/.ll_pid", "w").write("%d %s" % (p.pid, tag))
+        _LL.bgp = p
+        print("BASLADI", flush=True)
+    @staticmethod
+    def poll(off):
+        try:
+            data = open("/content/ll_setup.log", encoding="utf-8", errors="replace").read()
+        except Exception:
+            data = ""
+        alive = 0
+        try:
+            pid = int(open("/content/.ll_pid").read().split(" ", 1)[0])
+            p = getattr(_LL, "bgp", None)
+            if p is not None and p.pid == pid: alive = 1 if p.poll() is None else 0
+            else: os.kill(pid, 0); alive = 1
+        except Exception:
+            pass
+        print(data[off:], end="" if data[off:].endswith("\n") or not data[off:] else "\n")
+        print("__POLL__", len(data), alive, flush=True)
     @staticmethod
     def chat(tag, msgs):
         t0 = time.time(); n = 0; first = None
@@ -205,29 +236,43 @@ print("ok")
 
 export async function ensureHelpers() {
   let out = "";
-  // makinede eski sürüm yardımcılar kalmışsa yenisiyle değiştir
-  await kernel.run("try:\n  print('var' if _LL.V == " + HV + " else 'eski')\nexcept Exception:\n  print('yok')", { out: t => out += t });
-  if (!out.includes("var")) await kernel.run(HELPERS, { out: t => out += t });
+  // makinede eski sürüm yardımcılar kalmışsa yenisiyle değiştir (dosyaya da yazılır: arka plan kurulumu onu kullanır)
+  await kernel.run("try:\n  print('var' if _LL.V == " + HV + " and os.path.exists('/content/ll_helpers.py') else 'eski')\nexcept Exception:\n  print('yok')", { out: t => out += t });
+  if (!out.includes("var")) {
+    await kernel.run(HELPERS, { out: t => out += t });
+    await kernel.run("open('/content/ll_helpers.py', 'w').write(" + py(HELPERS) + ")", {});
+  }
 }
 
-// Model kurulumu. onStep("kur"|"indir"|"yukle"|"hazir", yüzde)
+// Model kurulumu: makinede arka planda çalışır, site 2 sn'de bir durumunu okur. onStep("kur"|"indir"|"yukle"|"hazir", yüzde)
 export async function setupModel(onStep) {
   const tag = MODELS[settings().mode === "uncensored" ? "uncensored" : "censored"].tag;
+  await kernel.unstick();
   await ensureHelpers();
-  let ok = false, err = "";
-  const r = await kernel.runSafe("_LL.setup(" + py(tag) + ")", {
-    out: (t, isErr) => {
-      for (const line of t.split("\n")) {
+  await kernel.run("_LL.bg(" + py(tag) + ")", {});
+  let ok = false, err = "", off = 0, dead = 0;
+  const t0 = Date.now();
+  while (!ok) {
+    let out = "";
+    try { await kernel.run("_LL.poll(" + off + ")", { out: (t, e) => { if (!e) out += t; } }); }
+    catch (e) { if (/kapanmış|durdu/.test(e.message)) throw e; }
+    const m = out.match(/__POLL__ (\d+) (\d)/);
+    if (m) {
+      off = +m[1];
+      for (const line of out.slice(0, m.index).split("\n")) {
         const s = line.trim();
         if (s.startsWith("ADIM ")) onStep(s.slice(5));
         else if (s.startsWith("SURE ")) log("model süresi", s.slice(5) + " sn");
         else if (s.startsWith("KURYUZDE ")) onStep("kur", +s.slice(9));
         else if (s.startsWith("YUZDE ")) onStep("indir", +s.slice(6));
         else if (s === "HAZIR") { ok = true; onStep("hazir"); }
-        else if (s) err += s + "\n";
+        else if (s && s !== "ok") err += s + "\n";
       }
-    },
-  });
+      if (!ok && m[2] === "0" && ++dead > 1) break; // süreç bitti ama HAZIR yok
+    }
+    if (Date.now() - t0 > 45 * 60e3) { err += "zaman aşımı (45 dk)\n"; break; }
+    if (!ok) await new Promise(r => setTimeout(r, 2000));
+  }
   if (!ok) { log("model kurulumu", err.slice(-800)); throw new Error("Model hazırlanamadı" + (err ? ": " + err.trim().split("\n").pop() : "")); }
   readyTag = tag;
   return tag;

@@ -1,5 +1,5 @@
 // Google girişi + resmi Colab API + köprü üzerinden Jupyter çekirdeği
-import { settings, store } from "./store.js?v=26";
+import { settings, store } from "./store.js?v=27";
 
 const API = "https://colaboratory.googleapis.com/v1beta";
 const SCOPES = "https://www.googleapis.com/auth/colaboratory";
@@ -214,6 +214,15 @@ export const kernel = {
       }
       await new Promise(r => setTimeout(r, 1500));
     }
+  },
+  // önceki sayfadan kalmış, takılı bir hücre çekirdeği kilitliyorsa durdur
+  async unstick() {
+    if (this.pending.size) return;
+    try {
+      if (!this.id) await this.ensure();
+      const k = await rfetch("/api/kernels/" + this.id);
+      if (k.execution_state === "busy") { log("çekirdek meşgul, durduruluyor"); await this.interrupt(); await new Promise(r => setTimeout(r, 1500)); }
+    } catch (e) { if (/kapanmış/.test(e.message)) throw e; }
   },
   async interrupt() { if (this.id) try { await rfetch("/api/kernels/" + this.id + "/interrupt", { method: "POST", body: "{}" }); } catch (e) {} },
   // Bizim Python kodumuz için (IPython ! komutu yok): çıktı ayrıca dosyaya yazılır, bağlantı koparsa dosyadan okunur
